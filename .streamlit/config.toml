@@ -1,0 +1,13 @@
+# Midrar brand palette
+[theme]
+base = "light"
+primaryColor = "#B08A4E"
+backgroundColor = "#EAE3D5"
+secondaryBackgroundColor = "#F5F1E9"
+textColor = "#111214"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

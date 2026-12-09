@@ -1,0 +1,109 @@
+/* Arabic, right-to-left look for the Streamlit dashboard (P6), in the Midrar brand colours
+   (brand/README.md). Loaded by app.py. */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap');
+
+:root {
+  /* Midrar palette: obsidian, basalt, brass, bone, ash, ember */
+  --obsidian: #111214;
+  --basalt: #2C2F33;
+  --brass: #B08A4E;
+  --brass-deep: #7A5C2E;
+  --bone: #EAE3D5;
+  --bone-soft: #F5F1E9;
+  --ash: #8A8680;
+  --ember: #A8462A;
+  --ember-soft: #F6E9E3;
+  --ink: var(--obsidian);
+  --muted: #5E5B56;
+  --line: #D6CDBB;
+  --card: #ffffff;
+  --brand: var(--obsidian);
+  --brand-soft: var(--bone-soft);
+  --orchestrator: var(--ash);
+  --inventory: var(--brass-deep);
+  --procurement: var(--obsidian);
+  --supplier: #5E5B56;
+  --guardrail: #8E2F23;
+  --human: var(--ember);
+  --ok: #3F6B3A;
+  --warn: var(--ember);
+  --bad: #8E2F23;
+}
+
+html, body, .stApp, .stApp p, .stApp label, .stApp input, .stApp textarea, .stApp button,
+.stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp td, .stApp th, .stApp li {
+  font-family: 'IBM Plex Sans Arabic', 'Geeza Pro', 'Segoe UI', Tahoma, sans-serif;
+}
+.stApp { direction: rtl; }
+.stApp [data-testid="stMarkdownContainer"], .stApp h1, .stApp h2, .stApp h3, .stApp p { text-align: right; }
+.stApp [data-testid="stTabs"] [role="tablist"] { gap: 0.5rem; }
+.stApp [data-testid="stTabs"] button p { font-size: 1.02rem; font-weight: 600; }
+#MainMenu, footer, [data-testid="stStatusWidget"] { visibility: hidden; }
+.block-container { padding-top: 1.6rem; max-width: 1280px; }
+
+/* Header (Midrar brand: obsidian with the 60-degree rain pattern) */
+.hero { position: relative; overflow: hidden; background: var(--obsidian); color: var(--bone);
+        border-radius: 18px; padding: 1.4rem 1.7rem; margin-bottom: 1.1rem;
+        display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.hero-rain { position: absolute; top: 0; bottom: 0; left: 0; width: 46%; background-repeat: no-repeat;
+             background-size: cover; background-position: left center; opacity: 0.9; pointer-events: none;
+             -webkit-mask-image: linear-gradient(to left, transparent, #000 45%);
+             mask-image: linear-gradient(to left, transparent, #000 45%); }
+.hero-text, .hero .chips { position: relative; }
+.hero-logo { display: block; height: 5.2rem; width: auto; margin: -0.3rem -0.7rem 0.3rem 0; }
+.hero h1 { color: var(--bone) !important; font-size: 1.65rem; margin: 0 0 0.25rem 0; padding: 0; }
+.hero p { color: #BDB6A8 !important; margin: 0; font-size: 0.95rem; }
+.hero p.hero-tagline { color: var(--bone) !important; font-size: 1.15rem; font-weight: 300; margin-bottom: 0.2rem; }
+.hero .chips { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+@media (max-width: 640px) { .hero-rain { width: 100%; opacity: 0.35; } .hero-logo { height: 4.2rem; } }
+
+/* Pills */
+.pill { display: inline-block; border-radius: 999px; padding: 0.05rem 0.6rem; font-size: 0.8rem;
+        background: #EEEAE2; color: var(--ink); margin: 0 0.3rem; white-space: nowrap; }
+.pill.ok { background: #E4ECDF; color: var(--ok); }
+.pill.warn, .pill.high { background: var(--ember-soft); color: var(--warn); }
+.pill.bad { background: #F3DEDA; color: var(--bad); }
+.pill.live { background: #F1E8D8; color: var(--brass-deep); }
+.pill.medium { background: #F1E8D8; color: var(--brass-deep); }
+.pill.low { background: #EEEAE2; color: var(--muted); }
+
+/* Tables */
+.table-wrap { width: 100%; overflow-x: auto; border-radius: 12px; }
+table.grid { width: 100%; border-collapse: collapse; background: var(--card); font-size: 0.92rem;
+             border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+table.grid th { background: var(--bone-soft); color: var(--muted); font-weight: 600; text-align: right;
+                padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--line); }
+table.grid td { padding: 0.5rem 0.7rem; border-bottom: 1px solid #EFEAE0; text-align: right; vertical-align: top; }
+table.grid tr:last-child td { border-bottom: none; }
+table.grid td.num { direction: ltr; text-align: right; font-variant-numeric: tabular-nums; }
+table.grid .saving { color: var(--ok); font-weight: 700; }
+
+/* Decision result card */
+.result { background: var(--card); border: 1px solid var(--line); border-right: 8px solid var(--tone, var(--ash));
+          border-radius: 16px; padding: 1rem 1.3rem; margin: 1rem 0; }
+.result.urgent { --tone: var(--ember); } .result.order { --tone: var(--brass); }
+.result.review { --tone: var(--brass-deep); } .result.none { --tone: var(--ok); } .result.clear { --tone: var(--basalt); }
+.result-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.result-title { font-size: 1.7rem; font-weight: 700; color: var(--tone); }
+.rule-no { background: var(--obsidian); color: var(--bone); border-radius: 999px; padding: 0.15rem 0.7rem; font-size: 0.85rem; }
+.result p { margin: 0.5rem 0; color: var(--muted); }
+.stats { display: flex; gap: 2rem; flex-wrap: wrap; margin-top: 0.4rem; }
+.stats b { display: block; font-size: 1.5rem; color: var(--ink); direction: ltr; text-align: right; }
+.stats span { color: var(--muted); font-size: 0.85rem; }
+.pill.urgent, .pill.approval { background: var(--ember-soft); color: var(--ember); }
+.pill.order { background: #F1E8D8; color: var(--brass-deep); }
+.pill.review { background: #EEEAE2; color: var(--basalt); }
+.pill.none, .pill.yes { background: #E4ECDF; color: var(--ok); }
+.pill.no { background: #EEEAE2; color: var(--muted); }
+.pill.clear { background: #E3E4E6; color: var(--basalt); }
+tr.muted td { color: var(--ash); }
+
+/* Decision tables */
+table.dt th, table.dt td { text-align: center; }
+table.dt .stub { text-align: right; min-width: 16rem; }
+table.dt.full .stub { min-width: 6rem; }
+table.dt tr.section td { background: var(--bone-soft); color: var(--brass-deep); font-weight: 600; text-align: right; }
+table.dt .on { background: #F1E3C9; font-weight: 700; }
+[data-testid="stGraphVizChart"] { direction: ltr; }
+section[data-testid="stSidebar"] { direction: rtl; }
+table.grid td bdi { white-space: nowrap; }
