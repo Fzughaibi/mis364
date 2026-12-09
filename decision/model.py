@@ -1,7 +1,7 @@
 """The reorder decision model: inputs, policy, the four conditions, the actions and the rules.
 
-This is the logical model of the case study (course Ch7). It is pure, rule-based code with no
-AI inside: the same inputs always give the same decision, and every decision names the rule
+This is the logical model of the case study (course Ch7). It is pure, rule-based code: the
+same inputs always give the same decision, and every decision names the rule
 of the decision table that produced it, so it can be explained (XAI).
 """
 

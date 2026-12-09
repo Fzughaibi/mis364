@@ -1,6 +1,6 @@
-"""Sample products: the fictional Qassim food distributor from the Midrar (472MIS) project.
+"""Sample products: a fictional Qassim food distributor (30 products, 5 suppliers).
 
-Stock levels, reorder min/max, average demand and demand trend are the 472MIS seed data.
+Stock levels, reorder min/max, average demand and demand trend are fixed sample data.
 Lead time and unit price are those of the main supplier of each category in that data.
 Incoming orders start at 0 (as in the seed).
 """
@@ -43,7 +43,7 @@ _SEED: tuple[tuple[str, str, str, float, float, float, float, float, float], ...
     ("QFD-030", "طحينة 450 جم", "زيوت ومعلبات", 11.00, 120, 40, 200, 4, 0.0),
 )
 
-# category -> (supplier ref, supplier number, lead time days, price factor), from the 472MIS seed
+# category -> (supplier ref, supplier number, lead time days, price factor)
 _MAIN_SUPPLIER: dict[str, tuple[str, int, float, float]] = {
     "تمور": ("SUP-01", 1, 2, 1.00),
     "ألبان": ("SUP-02", 2, 1, 1.03),
@@ -55,7 +55,7 @@ _MAIN_SUPPLIER: dict[str, tuple[str, int, float, float]] = {
 
 
 def _price(code: str, cost: float, supplier_no: int, factor: float) -> float:
-    """Same formula as the 472MIS seed: supplier factor plus a fixed -2%..+2% spread."""
+    """Supplier factor plus a fixed -2%..+2% spread per product."""
     product_no = int(code.split("-")[1])
     spread = ((product_no * 7 + supplier_no * 3) % 5 - 2) / 100
     return round(cost * (factor + spread), 2)
