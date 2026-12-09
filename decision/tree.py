@@ -77,13 +77,13 @@ def _edge_line(edge: Edge, on_path: bool) -> str:
     return f'{edge.parent} -> {edge.child} [label=" {label} ", color="{colour}", penwidth={width}];'
 
 
-def to_dot(decision: Decision | None = None) -> str:
+def to_dot(decision: Decision | None = None, font: str = "IBM Plex Sans Arabic, Tahoma") -> str:
     """The whole tree as DOT; the decision's path (if any) is drawn thick in brass."""
     path = path_for(decision.values) if decision else []
     pairs = set(zip(path, path[1:]))
     nodes = list(DECISION_NODES) + [f"R{r.number}" for r in RULES]
-    lines = ["digraph G {", "rankdir=RL;", 'node [fontname="IBM Plex Sans Arabic, Tahoma", fontsize=12];',
-             'edge [fontname="IBM Plex Sans Arabic, Tahoma", fontsize=11];']
+    lines = ["digraph G {", "rankdir=RL;", f'node [fontname="{font}", fontsize=12];',
+             f'edge [fontname="{font}", fontsize=11];']
     lines += [_node_line(n, n in path) for n in nodes]
     lines += [_edge_line(e, (e.parent, e.child) in pairs) for e in EDGES]
     return "\n".join(lines + ["}"])

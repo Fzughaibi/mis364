@@ -1,0 +1,59 @@
+/* Print styles for the MIS364 case-study report (A4, Arabic RTL). */
+:root { --ink: #111214; --muted: #5E5B56; --brass: #B08A4E; --brass-deep: #7A5C2E; --bone: #F5F1E9;
+        --line: #D6CDBB; --ember: #A8462A; --qu: #1F5C99; }
+* { box-sizing: border-box; }
+html { direction: rtl; }
+body { font-family: 'Plex Arabic', 'DejaVu Sans', sans-serif; color: var(--ink); font-size: 11pt; line-height: 1.75; margin: 0; }
+h1 { break-after: avoid; font-size: 18pt; color: var(--qu); margin: 0 0 0.4rem; border-bottom: 2px solid var(--brass); padding-bottom: 0.3rem; }
+h2 { font-size: 13.5pt; color: var(--brass-deep); margin: 1.1rem 0 0.3rem; }
+h3 { font-size: 11.5pt; margin: 0.8rem 0 0.2rem; }
+p { margin: 0.35rem 0; text-align: justify; }
+ul, ol { margin: 0.3rem 0; padding-right: 1.3rem; }
+li { margin: 0.12rem 0; }
+.chapter { break-before: page; }
+.keep { break-inside: avoid; }
+.ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; white-space: nowrap; }
+a { color: var(--qu); }
+code, pre { font-family: 'DejaVu Sans Mono', monospace; font-size: 8.8pt; }
+pre { direction: ltr; text-align: left; background: var(--bone); border: 1px solid var(--line); border-radius: 6px;
+      padding: 0.6rem 0.8rem; line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+
+/* Tables */
+table { width: 100%; border-collapse: collapse; margin: 0.5rem 0; font-size: 9.6pt; line-height: 1.5; break-inside: avoid; }
+th, td { border: 1px solid var(--line); padding: 0.28rem 0.45rem; text-align: right; vertical-align: top; }
+th { background: var(--bone); font-weight: 600; }
+td.c, th.c { text-align: center; }
+tr.sec td { background: #EFE6D6; color: var(--brass-deep); font-weight: 600; }
+td.on { background: #F1E3C9; font-weight: 700; }
+.dt td, .dt th { text-align: center; }
+.dt td.stub, .dt th.stub { text-align: right; }
+.full td, .full th { padding: 0.2rem 0.15rem; font-size: 8.6pt; }
+caption { caption-side: top; text-align: right; font-weight: 600; font-size: 9.6pt; color: var(--muted); padding-bottom: 0.2rem; }
+
+/* Figures */
+figure { margin: 0.6rem 0; text-align: center; break-inside: avoid; }
+figure img, figure svg { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { font-size: 9.4pt; color: var(--muted); margin-top: 0.2rem; }
+.note { background: var(--bone); border-right: 4px solid var(--brass); padding: 0.45rem 0.8rem; border-radius: 4px; margin: 0.5rem 0; }
+
+/* Cover */
+.cover { height: 263mm; display: flex; flex-direction: column; }
+.cover .top { width: 100%; }
+.cover .course { color: var(--qu); text-align: center; font-size: 15pt; margin: 0.8rem 0; }
+.cover .band { background: #EEEEEE; text-align: center; padding: 1.6rem 1rem; margin: 0.4rem 0 1rem; }
+.cover .band .kind { color: var(--muted); font-size: 12pt; }
+.cover .band .title { color: var(--qu); font-size: 19pt; font-weight: 700; margin: 0.3rem 0; }
+.cover .band .sub { color: var(--ink); font-size: 11.5pt; }
+.cover table.info td { color: var(--qu); font-weight: 600; font-size: 10.5pt; }
+.cover table.rubric { font-size: 9pt; }
+.cover table.rubric td, .cover table.rubric th { text-align: center; vertical-align: middle; }
+.cover .bottom { margin-top: auto; text-align: center; }
+.cover .bottom img { width: 55%; }
+
+/* Links section */
+.link-btn { display: inline-block; background: var(--ink); color: #EAE3D5 !important; text-decoration: none;
+            padding: 0.45rem 1.2rem; border-radius: 999px; font-weight: 600; margin: 0.3rem 0; }
+.toc li { list-style: none; }
+.toc { padding-right: 0; columns: 1; }
+h2, h3 { break-after: avoid; }
+.keep-all { break-inside: avoid; }
