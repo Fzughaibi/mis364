@@ -1,0 +1,86 @@
+// Wafi data model. Local development uses SQLite; scripts/prisma-provider.mjs switches the
+// provider to PostgreSQL when DATABASE_URL is a postgres URL (for example Neon on Vercel).
+// JSON values are stored as text so the schema works the same on both databases.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           Int           @id @default(autoincrement())
+  name         String
+  email        String        @unique
+  passwordHash String
+  role         String        // "applicant" | "officer"
+  createdAt    DateTime      @default(now())
+  applications Application[]
+  decisions    Decision[]
+  auditLogs    AuditLog[]
+}
+
+model Application {
+  id            Int        @id @default(autoincrement())
+  applicantId   Int
+  applicant     User       @relation(fields: [applicantId], references: [id])
+  // inputs
+  income        Float
+  obligations   Float
+  serviceMonths Int
+  sector        String     // "gov" | "private" | "retired"
+  amount        Float
+  termMonths    Int
+  // engine result at submission time
+  autoStatus    String     // "approved" | "review" | "rejected"
+  reasonCode    String
+  ruleNumber    Int
+  message       String
+  dbr           Float?
+  installment   Float
+  maxInstallment Float
+  maxAmount     Float
+  checksJson    String
+  // the rules used, so the decision stays explainable after the rules change
+  rulesVersion  Int
+  rulesSnapshot String
+  // latest manual decision, if any (full history in Decision)
+  finalStatus   String?    // "approved" | "documents" | "rejected"
+  createdAt     DateTime   @default(now())
+  decisions     Decision[]
+}
+
+model Decision {
+  id            Int         @id @default(autoincrement())
+  applicationId Int
+  application   Application @relation(fields: [applicationId], references: [id])
+  kind          String      // "auto" | "manual"
+  outcome       String      // auto: approved/review/rejected; manual: approved/documents/rejected
+  decidedById   Int?
+  decidedBy     User?       @relation(fields: [decidedById], references: [id])
+  note          String?
+  createdAt     DateTime    @default(now())
+}
+
+model DecisionRules {
+  id        Int      @id @default(autoincrement())
+  version   Int      @unique
+  data      String   // JSON of lib/rules.ts DecisionRules (without version)
+  createdById Int?
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String   // "application.submit" | "decision.manual" | "rules.update" | "auth.login" | "auth.register"
+  entity    String
+  entityId  String?
+  before    String?
+  after     String?
+  createdAt DateTime @default(now())
+}
