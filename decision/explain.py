@@ -35,17 +35,17 @@ def money(x: float) -> str:
 
 
 def _evidence(d: Decision) -> dict[str, str]:
-    p, m, pol = d.product, d.measures, d.policy
+    a, m, pol = d.applicant, d.measures, d.policy
+    who = "متقاعد" if a.retired else "موظف"
+    service = "لا ينطبق (متقاعد)" if a.retired else f"{fmt(a.service_months)} شهرًا"
+    default = "يوجد تعثر قائم" if a.has_default else "لا يوجد تعثر قائم"
     return {
-        "C1": (f"المخزون المتوقع = {fmt(p.on_hand)} في المستودع + {fmt(p.incoming)} قادمة = {fmt(m.forecast)}، "
-               f"والحد = {fmt(p.reorder_min)} × {fmt(1 + pol.low_stock_margin)} = {fmt(m.low_limit)}"),
-        "C2": (f"أيام التغطية = {fmt(m.forecast)} ÷ {fmt(p.daily_demand)} يوميًا = {fmt(m.days_of_cover)} يوم، "
-               f"والحد = {fmt(p.lead_time_days)} أيام توريد + {fmt(pol.safety_days)} أيام أمان = {fmt(m.cover_limit)}"),
-        "C3": (f"أيام التغطية {fmt(m.days_of_cover)} (حد الركود {fmt(pol.slow_cover_days)})، "
-               f"وتغير الطلب {fmt(p.trend_pct)}% (يعتبر متناقصًا عند {fmt(pol.falling_trend_pct)}% أو أقل)"),
-        "C4": (f"الكمية = {fmt(p.reorder_max)} الحد الأعلى − {fmt(m.forecast)} = {fmt(m.order_qty)} وحدة، "
-               f"القيمة = {fmt(m.order_qty)} × {money(p.unit_price)} × 1.15 = {money(m.order_value)} ريال "
-               f"(حد الموافقة {fmt(pol.approval_threshold_sar)})"),
+        "C1": (f"القسط الجديد {money(m.installment)} ريال (إجمالي السداد {money(m.total_repayment)} على "
+               f"{fmt(a.term_months)} شهرًا). نسبة الاستقطاع = الأقساط الحالية {money(a.obligations)} + القسط الجديد، "
+               f"مقسومة على الراتب {money(a.salary)} = {fmt(m.dbr)}%، والحد لـ{who} {fmt(m.dbr_cap)}%"),
+        "C2": (f"الدرجة الائتمانية {fmt(a.credit_score)} (الحد الأدنى {fmt(pol.min_credit_score)})، و{default}"),
+        "C3": (f"مدة الخدمة: {service} (الحد الأدنى {fmt(pol.min_service_months)} شهرًا)"),
+        "C4": (f"المبلغ المطلوب {money(a.amount)} ريال، وصلاحية الموظف حتى {money(pol.committee_threshold)} ريال"),
     }
 
 
@@ -80,5 +80,5 @@ def structured_english(d: Decision) -> str:
 def summary(d: Decision) -> str:
     """One Arabic paragraph: the decision and its reason."""
     actions = "، ثم ".join(a.label for a in d.actions)
-    qty = f" بكمية {fmt(d.measures.order_qty)} وحدة بقيمة {money(d.measures.order_value)} ريال شاملة الضريبة" if d.orders else ""
-    return f"القرار لـ «{d.product.name}»: {actions}{qty}. السبب (القاعدة {d.rule.number}): {d.rule.reason}"
+    offer = f" بمبلغ {money(d.offered_amount)} ريال" if d.offered_amount else ""
+    return f"القرار لطلب «{d.applicant.name}»: {actions}{offer}. السبب (القاعدة {d.rule.number}): {d.rule.reason}"

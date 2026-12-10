@@ -1,8 +1,12 @@
-"""The reorder decision model: inputs, policy, the four conditions, the actions and the rules.
+"""The personal-finance decision model: inputs, policy, the four conditions, the actions and the rules.
 
-This is the logical model of the case study (course Ch7). It is pure, rule-based code: the
-same inputs always give the same decision, and every decision names the rule
-of the decision table that produced it, so it can be explained (XAI).
+This is the logical model of the case study (course Ch7). It is pure, rule-based code: the same
+inputs always give the same decision, and every decision names the rule of the decision table
+that produced it, so it can be explained (XAI).
+
+Regulatory figures (SAMA Responsible Lending Principles for Individual Customers): monthly
+installments deducted from salary must not exceed 33.33% of the salary for employees and 25% for
+retirees (Art. 15-17), and the term must not exceed 60 months (Art. 18).
 """
 
 from __future__ import annotations
@@ -10,71 +14,61 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-VAT_RATE = 0.15  # Saudi VAT on purchases
-
 
 @dataclass(frozen=True)
 class Policy:
-    """Company policy values the rules compare against (editable in the app's sidebar)."""
+    """Lender policy values the rules compare against (editable in the app's sidebar)."""
 
-    low_stock_margin: float = 0.10       # stock is "low" at or below reorder min x (1 + margin)
-    safety_days: float = 3.0             # extra days added to the supplier lead time
-    slow_cover_days: float = 45.0        # more days of cover than this counts as overstock
-    falling_trend_pct: float = -10.0     # demand change at or below this counts as falling
-    approval_threshold_sar: float = 5000.0  # orders above this (incl. VAT) need a manager
+    dbr_cap_employee: float = 33.33       # % of salary, SAMA
+    dbr_cap_retired: float = 25.0         # % of pension, SAMA
+    min_credit_score: int = 600           # credit bureau score, 300-900
+    min_service_months: int = 12          # months with the current employer
+    committee_threshold: float = 150_000  # SAR; larger requests go to the credit committee
+    annual_profit_rate: float = 4.0       # flat annual profit rate, %
+    max_term_months: int = 60             # SAMA
+    min_amount: float = 5_000             # smallest finance the lender grants
 
 
 @dataclass(frozen=True)
-class ProductInput:
-    """What the user enters (or picks from the sample products) for one product."""
+class Applicant:
+    """What the user enters (or picks from the sample applicants) for one application."""
 
     name: str
-    on_hand: float           # units in the warehouse now
-    incoming: float          # units already on confirmed purchase orders
-    reorder_min: float       # minimum stock level (reorder point)
-    reorder_max: float       # maximum stock level (order up to this)
-    daily_demand: float      # average units sold per day over the last 28 days
-    trend_pct: float         # change in demand over the last 28 days, in percent
-    lead_time_days: float    # supplier lead time in days
-    unit_price: float        # supplier unit price before VAT, SAR
-
-    @property
-    def forecast(self) -> float:
-        """Forecast stock: on hand plus incoming orders."""
-        return self.on_hand + self.incoming
+    salary: float           # monthly salary or pension, SAR
+    obligations: float      # current monthly installments, SAR
+    amount: float           # requested finance amount, SAR
+    term_months: int        # requested term
+    credit_score: int       # credit bureau score, 300-900
+    has_default: bool       # an unpaid overdue debt on the credit report now
+    service_months: int     # months with the current employer
+    retired: bool = False   # retirees: pension income, the service condition does not apply
 
 
 @dataclass(frozen=True)
 class Condition:
-    """One condition (row) of the decision table."""
-
     code: str
     question: str  # Arabic, phrased as a yes/no question
 
 
 @dataclass(frozen=True)
 class Action:
-    """One action (row in the lower half of the decision table)."""
-
     code: str
     label: str
-    tone: str  # used for colour in the app: urgent, order, review, approval, none, clear
+    tone: str  # colour in the app: approve, reduce, committee, reject
 
 
 CONDITIONS: tuple[Condition, ...] = (
-    Condition("C1", "هل المخزون المتوقع ≤ الحد الأدنى × (1 + هامش الأمان)؟"),
-    Condition("C2", "هل أيام التغطية ≤ مدة التوريد + أيام الأمان؟"),
-    Condition("C3", "هل المنتج راكد؟ (أيام التغطية أكثر من حد الركود والطلب متناقص)"),
-    Condition("C4", "هل قيمة أمر الشراء شاملة الضريبة > حد الموافقة؟"),
+    Condition("C1", "هل نسبة الاستقطاع بعد القسط الجديد ضمن الحد المسموح؟"),
+    Condition("C2", "هل السجل الائتماني سليم؟ (الدرجة الائتمانية ≥ الحد ولا يوجد تعثر قائم)"),
+    Condition("C3", "هل الاستقرار الوظيفي كافٍ؟ (مدة الخدمة ≥ الحد، أو العميل متقاعد)"),
+    Condition("C4", "هل مبلغ التمويل المطلوب أكبر من صلاحية الموظف؟"),
 )
 
 ACTIONS: tuple[Action, ...] = (
-    Action("A1", "إعادة طلب عاجلة", "urgent"),
-    Action("A2", "إعادة طلب عادية", "order"),
-    Action("A3", "مراجعة الحد الأدنى للمنتج", "review"),
-    Action("A4", "رفع أمر الشراء لموافقة المدير", "approval"),
-    Action("A5", "لا حاجة للطلب الآن", "none"),
-    Action("A6", "تصفية المنتج (عرض ترويجي أو خصم)", "clear"),
+    Action("A1", "الموافقة على التمويل", "approve"),
+    Action("A2", "عرض مبلغ أقل يناسب نسبة الاستقطاع", "reduce"),
+    Action("A3", "رفع الطلب للجنة الائتمان", "committee"),
+    Action("A4", "رفض الطلب", "reject"),
 )
 
 ACTION_BY_CODE: dict[str, Action] = {a.code: a for a in ACTIONS}
@@ -98,22 +92,20 @@ class Rule:
 
 
 RULES: tuple[Rule, ...] = (
-    Rule(1, ("Y", "Y", "-", "N"), ("A1",),
-         "المخزون منخفض وسينفد قبل وصول الطلب، وقيمة الطلب ضمن صلاحية النظام."),
-    Rule(2, ("Y", "Y", "-", "Y"), ("A1", "A4"),
-         "المخزون منخفض وسينفد قبل وصول الطلب، لكن قيمة الطلب تتجاوز حد الموافقة."),
-    Rule(3, ("Y", "N", "-", "N"), ("A2",),
-         "المخزون منخفض لكنه يكفي حتى يصل الطلب، وقيمة الطلب ضمن صلاحية النظام."),
-    Rule(4, ("Y", "N", "-", "Y"), ("A2", "A4"),
-         "المخزون منخفض لكنه يكفي حتى يصل الطلب، وقيمة الطلب تتجاوز حد الموافقة."),
-    Rule(5, ("N", "Y", "-", "N"), ("A2", "A3"),
-         "المخزون فوق الحد الأدنى لكنه لا يكفي حتى يصل الطلب: الحد الأدنى أقل من اللازم."),
-    Rule(6, ("N", "Y", "-", "Y"), ("A2", "A3", "A4"),
-         "المخزون فوق الحد الأدنى لكنه لا يكفي حتى يصل الطلب، وقيمة الطلب تتجاوز حد الموافقة."),
-    Rule(7, ("N", "N", "Y", "-"), ("A6",),
-         "المخزون كافٍ لفترة طويلة والطلب عليه يتناقص، فالأفضل تصريفه بدل تخزينه."),
-    Rule(8, ("N", "N", "N", "-"), ("A5",),
-         "المخزون كافٍ والطلب طبيعي، فلا حاجة لأي إجراء الآن."),
+    Rule(1, ("Y", "Y", "Y", "N"), ("A1",),
+         "القسط ضمن الحد، والسجل الائتماني سليم، والعمل مستقر، والمبلغ ضمن صلاحية الموظف."),
+    Rule(2, ("Y", "Y", "Y", "Y"), ("A1", "A3"),
+         "الطلب يستوفي كل الشروط، لكن المبلغ كبير فيحتاج اعتماد لجنة الائتمان."),
+    Rule(3, ("N", "Y", "Y", "N"), ("A2",),
+         "العميل مؤهل، لكن القسط يتجاوز نسبة الاستقطاع، فيُعرض عليه أكبر مبلغ يناسب دخله."),
+    Rule(4, ("N", "Y", "Y", "Y"), ("A2", "A3"),
+         "العميل مؤهل والقسط يتجاوز النسبة، والطلب كبير، فيُعرض مبلغ أقل بعد اعتماد اللجنة."),
+    Rule(5, ("Y", "Y", "N", "-"), ("A3",),
+         "القدرة على السداد والسجل سليمان، لكن مدة الخدمة قصيرة، فيحتاج الطلب تقدير لجنة الائتمان."),
+    Rule(6, ("N", "Y", "N", "-"), ("A4",),
+         "القسط يتجاوز نسبة الاستقطاع ومدة الخدمة قصيرة، فالمخاطرة عالية."),
+    Rule(7, ("-", "N", "-", "-"), ("A4",),
+         "السجل الائتماني غير سليم (درجة منخفضة أو تعثر قائم)، وهذا شرط إقصائي."),
 )
 
 
@@ -121,19 +113,19 @@ RULES: tuple[Rule, ...] = (
 class Measures:
     """Numbers the conditions are computed from (shown to the user in the explanation)."""
 
-    forecast: float
-    low_limit: float
-    days_of_cover: float
-    cover_limit: float
-    order_qty: int
-    order_value: float  # incl. VAT
+    installment: float      # new monthly installment
+    total_repayment: float
+    dbr: float              # % of salary: (obligations + installment) / salary
+    dbr_cap: float          # % allowed for this applicant
+    max_installment: float  # room left under the cap
+    max_amount: float       # largest amount that fits the cap for the same term (rounded down to 1,000)
 
 
 @dataclass(frozen=True)
 class Decision:
-    """The result for one product: condition values, the rule that fired and its actions."""
+    """The result for one application: condition values, the rule that fired and its actions."""
 
-    product: ProductInput
+    applicant: Applicant
     policy: Policy
     measures: Measures
     values: dict[str, bool] = field(default_factory=dict)
@@ -145,46 +137,54 @@ class Decision:
 
     @property
     def headline(self) -> Action:
-        """The main action (the first one of the rule)."""
         return self.actions[0]
 
     @property
-    def orders(self) -> bool:
-        return any(a.code in ("A1", "A2") for a in self.actions)
+    def offered_amount(self) -> float:
+        """The amount the decision offers: requested (A1), reduced (A2) or 0."""
+        codes = self.rule.actions
+        if "A1" in codes:
+            return self.applicant.amount
+        if "A2" in codes:
+            return self.measures.max_amount
+        return 0.0
+
+    @property
+    def offer_below_minimum(self) -> bool:
+        """A reduced offer smaller than the lender's minimum: in practice the request fails."""
+        return "A2" in self.rule.actions and self.measures.max_amount < self.policy.min_amount
 
 
-def days_of_cover(forecast: float, daily_demand: float) -> float:
-    """How many days the forecast stock lasts at the current demand (inf with no demand)."""
-    if daily_demand <= 0:
-        return math.inf
-    return max(forecast, 0.0) / daily_demand
+def repayment_factor(policy: Policy, term_months: int) -> float:
+    """Total repaid per riyal financed with a flat annual profit rate."""
+    return 1 + policy.annual_profit_rate / 100 * term_months / 12
 
 
-def order_quantity(p: ProductInput) -> int:
-    """Units to order to bring the forecast up to the maximum level (whole units, at least 0)."""
-    return max(math.ceil(p.reorder_max - p.forecast), 0)
-
-
-def measure(p: ProductInput, policy: Policy) -> Measures:
+def measure(a: Applicant, policy: Policy) -> Measures:
     """Compute every number the conditions need."""
-    qty = order_quantity(p)
+    factor = repayment_factor(policy, a.term_months)
+    total = a.amount * factor
+    installment = total / a.term_months
+    cap = policy.dbr_cap_retired if a.retired else policy.dbr_cap_employee
+    room = max(cap / 100 * a.salary - a.obligations, 0.0)
+    max_amount = math.floor(room * a.term_months / factor / 1000) * 1000
     return Measures(
-        forecast=p.forecast,
-        low_limit=p.reorder_min * (1 + policy.low_stock_margin),
-        days_of_cover=days_of_cover(p.forecast, p.daily_demand),
-        cover_limit=p.lead_time_days + policy.safety_days,
-        order_qty=qty,
-        order_value=round(qty * p.unit_price * (1 + VAT_RATE), 2),
+        installment=round(installment, 2),
+        total_repayment=round(total, 2),
+        dbr=round((a.obligations + installment) / a.salary * 100, 2),
+        dbr_cap=cap,
+        max_installment=round(room, 2),
+        max_amount=float(max_amount),
     )
 
 
-def evaluate_conditions(p: ProductInput, policy: Policy, m: Measures) -> dict[str, bool]:
+def evaluate_conditions(a: Applicant, policy: Policy, m: Measures) -> dict[str, bool]:
     """Answer C1..C4 with yes (True) or no (False)."""
     return {
-        "C1": m.forecast <= m.low_limit,
-        "C2": m.days_of_cover <= m.cover_limit,
-        "C3": m.days_of_cover > policy.slow_cover_days and p.trend_pct <= policy.falling_trend_pct,
-        "C4": m.order_value > policy.approval_threshold_sar,
+        "C1": m.dbr <= m.dbr_cap,
+        "C2": a.credit_score >= policy.min_credit_score and not a.has_default,
+        "C3": a.retired or a.service_months >= policy.min_service_months,
+        "C4": a.amount > policy.committee_threshold,
     }
 
 
@@ -196,23 +196,26 @@ def find_rule(values: dict[str, bool]) -> Rule:
     return matches[0]
 
 
-def validate(p: ProductInput, policy: Policy | None = None) -> list[str]:
+def validate(a: Applicant, policy: Policy | None = None) -> list[str]:
     """Arabic messages for impossible inputs; empty when the input is fine."""
+    policy = policy or Policy()
     errors: list[str] = []
-    numbers = (p.on_hand, p.incoming, p.reorder_min, p.reorder_max, p.daily_demand,
-               p.lead_time_days, p.unit_price)
-    if any(v < 0 for v in numbers):
-        errors.append("لا يمكن أن تكون الكميات أو الأسعار أو المدد سالبة.")
-    if p.reorder_max <= p.reorder_min:
-        errors.append("يجب أن يكون الحد الأعلى أكبر من الحد الأدنى.")
-    elif p.reorder_max <= p.reorder_min * (1 + (policy or Policy()).low_stock_margin):
-        errors.append("الحد الأعلى قريب جدًا من الحد الأدنى: اجعله أكبر من الحد الأدنى مع هامش الأمان.")
+    if a.salary <= 0:
+        errors.append("يجب أن يكون الراتب أكبر من صفر.")
+    if a.obligations < 0 or a.amount <= 0:
+        errors.append("الالتزامات لا تكون سالبة، ومبلغ التمويل يجب أن يكون أكبر من صفر.")
+    if not 1 <= a.term_months <= policy.max_term_months:
+        errors.append(f"مدة التمويل يجب أن تكون بين 1 و{policy.max_term_months} شهرًا (تعليمات البنك المركزي السعودي).")
+    if not 300 <= a.credit_score <= 900:
+        errors.append("الدرجة الائتمانية يجب أن تكون بين 300 و900.")
+    if a.service_months < 0:
+        errors.append("مدة الخدمة لا تكون سالبة.")
     return errors
 
 
-def decide(p: ProductInput, policy: Policy | None = None) -> Decision:
-    """Run the logical model for one product."""
+def decide(a: Applicant, policy: Policy | None = None) -> Decision:
+    """Run the logical model for one application."""
     policy = policy or Policy()
-    m = measure(p, policy)
-    values = evaluate_conditions(p, policy, m)
-    return Decision(product=p, policy=policy, measures=m, values=values, rule=find_rule(values))
+    m = measure(a, policy)
+    values = evaluate_conditions(a, policy, m)
+    return Decision(applicant=a, policy=policy, measures=m, values=values, rule=find_rule(values))

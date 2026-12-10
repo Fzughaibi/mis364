@@ -1,8 +1,7 @@
-"""HTML pieces for the app (RTL tables and cards). No Streamlit here; everything is escaped."""
+"""HTML pieces for the app (RTL cards and tables). No Streamlit here; everything is escaped."""
 
 from __future__ import annotations
 
-import base64
 from functools import lru_cache
 from html import escape
 from pathlib import Path
@@ -12,8 +11,8 @@ from decision.model import ACTIONS, CONDITIONS, RULES, Decision
 from decision.table import full_table
 
 BRAND_DIR = Path(__file__).resolve().parents[1] / "brand"
-
 YN = {"Y": "نعم", "N": "لا", "-": "—"}
+VERDICT = {"approve": "مقبول", "reduce": "مقبول بمبلغ أقل", "committee": "بانتظار لجنة الائتمان", "reject": "مرفوض"}
 
 
 def esc(text: object) -> str:
@@ -21,32 +20,48 @@ def esc(text: object) -> str:
 
 
 @lru_cache(maxsize=None)
-def svg_uri(name: str) -> str:
-    path = BRAND_DIR / name
-    return "data:image/svg+xml;base64," + base64.b64encode(path.read_bytes()).decode() if path.is_file() else ""
+def mark_svg() -> str:
+    path = BRAND_DIR / "mizan-mark.svg"
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
 def hero() -> str:
-    logo, rain = svg_uri("midrar-logo-horizontal-inverse.svg"), svg_uri("midrar-rain-pattern.svg")
-    mark = f'<img class="hero-logo" src="{logo}" alt="مدرار">' if logo else "<h1>مدرار</h1>"
-    return (f'<div class="hero"><div class="hero-rain" style="background-image:url(\'{rain}\')"></div>'
-            f'<div class="hero-text">{mark}<p class="hero-tagline">منصة قرار إعادة طلب المخزون</p>'
-            '<p>نموذج منطقي (شجرة قرار + جدول قرار) يقرر لكل منتج: إعادة طلب، أو لا، أو تصفية، '
-            'ويشرح سبب قراره.</p></div></div>')
+    return (f'<div class="hero"><div class="hero-brand"><div class="mark">{mark_svg()}</div>'
+            '<div><div class="wordmark">ميزان</div><div class="latin">MIZAN · Personal Finance Decisions</div></div></div>'
+            '<div class="hero-text"><p class="tagline">قرار تمويل واضح، وسبب تقدر تقرأه.</p>'
+            '<p>منصة قائمة على القواعد تقرر في طلب التمويل الشخصي (موافقة، مبلغ أقل، لجنة الائتمان، رفض) '
+            'وتشرح كل قرار بالشروط التي انطبقت.</p></div></div>')
+
+
+def verdict_tone(d: Decision) -> str:
+    """The card colour: reject, committee (when the committee decides), reduce or approve."""
+    codes = d.rule.actions
+    if "A4" in codes:
+        return "reject"
+    if codes == ("A3",):
+        return "committee"
+    return "reduce" if "A2" in codes else "approve"
+
+
+def _stats(d: Decision) -> str:
+    m = d.measures
+    items = [(explain.money(m.installment), "القسط الشهري للمبلغ المطلوب"),
+             (f"{explain.fmt(m.dbr)}%", f"نسبة الاستقطاع (الحد {explain.fmt(m.dbr_cap)}%)"),
+             (explain.money(d.offered_amount) if d.offered_amount else "—", "المبلغ المعروض (ريال)")]
+    cells = "".join(f'<div><b>{v}</b><span>{esc(label)}</span></div>' for v, label in items)
+    return f'<div class="stats">{cells}</div>'
 
 
 def decision_card(d: Decision) -> str:
-    """The big result card: main action, extra actions, quantity and value."""
-    tone = d.headline.tone
-    extra = "".join(f'<span class="pill {a.tone}">{esc(a.label)}</span>' for a in d.actions[1:])
-    stats = (f'<div class="stats"><div><b>{explain.fmt(d.measures.order_qty)}</b><span>الكمية المقترحة</span></div>'
-             f'<div><b>{explain.money(d.measures.order_value)}</b><span>القيمة شاملة الضريبة (ريال)</span></div>'
-             f'<div><b>{explain.fmt(d.measures.days_of_cover)}</b><span>أيام التغطية</span></div></div>'
-             if d.orders else
-             f'<div class="stats"><div><b>{explain.fmt(d.measures.days_of_cover)}</b><span>أيام التغطية</span></div>'
-             f'<div><b>{explain.fmt(d.measures.forecast)}</b><span>المخزون المتوقع</span></div></div>')
-    return (f'<div class="result {tone}"><div class="result-head"><span class="rule-no">القاعدة {d.rule.number}</span>'
-            f'<span class="result-title">{esc(d.headline.label)}</span>{extra}</div><p>{esc(d.rule.reason)}</p>{stats}</div>')
+    """The big result card: verdict, actions, reason and key numbers."""
+    tone = verdict_tone(d)
+    pills = "".join(f'<span class="pill {a.tone}">{esc(a.label)}</span>' for a in d.actions)
+    warn = ('<p class="warn">تنبيه: المبلغ الممكن أقل من الحد الأدنى للتمويل '
+            f'({explain.money(d.policy.min_amount)} ريال)، فعمليًا لا يمكن تمويل العميل الآن.</p>'
+            if d.offer_below_minimum else "")
+    return (f'<div class="result {tone}"><div class="result-head"><span class="verdict">{VERDICT[tone]}</span>'
+            f'<span class="rule-no">القاعدة {d.rule.number}</span></div>'
+            f'<div class="pills">{pills}</div><p class="reason">{esc(d.rule.reason)}</p>{warn}{_stats(d)}</div>')
 
 
 def conditions_table(d: Decision) -> str:
@@ -72,7 +87,7 @@ def _section_row(title: str, span: int) -> str:
 
 
 def simplified_table(active_rule: int | None = None) -> str:
-    """The simplified decision table (8 rules); the fired rule's column is highlighted."""
+    """The simplified decision table; the fired rule's column is highlighted."""
     n = len(RULES)
     rows = [_header_row([str(r.number) for r in RULES], active_rule), _section_row("الشروط (Conditions)", n)]
     for i, c in enumerate(CONDITIONS):
@@ -98,16 +113,16 @@ def full_table_html() -> str:
 
 
 def batch_table(rows: list[tuple[str, Decision]]) -> str:
-    """Every sample product with its decision."""
-    head = ("<tr><th>الرمز</th><th>المنتج</th><th>المخزون المتوقع</th><th>الحد الأدنى</th><th>أيام التغطية</th>"
-            "<th>القاعدة</th><th>القرار</th><th>الكمية</th><th>القيمة (ريال)</th></tr>")
+    """Every sample application with its decision."""
+    head = ("<tr><th>الرقم</th><th>المتقدم</th><th>الراتب</th><th>المبلغ المطلوب</th><th>نسبة الاستقطاع</th>"
+            "<th>الدرجة</th><th>القاعدة</th><th>القرار</th><th>المبلغ المعروض</th></tr>")
     body = []
     for code, d in rows:
-        actions = "".join(f'<span class="pill {a.tone}">{esc(a.label)}</span>' for a in d.actions)
-        qty = explain.fmt(d.measures.order_qty) if d.orders else "—"
-        value = explain.money(d.measures.order_value) if d.orders else "—"
-        body.append(f"<tr><td><bdi>{esc(code)}</bdi></td><td>{esc(d.product.name)}</td>"
-                    f"<td class='num'>{explain.fmt(d.measures.forecast)}</td><td class='num'>{explain.fmt(d.product.reorder_min)}</td>"
-                    f"<td class='num'>{explain.fmt(d.measures.days_of_cover)}</td><td class='num'>{d.rule.number}</td>"
-                    f"<td>{actions}</td><td class='num'>{qty}</td><td class='num'>{value}</td></tr>")
+        a = d.applicant
+        actions = "".join(f'<span class="pill {x.tone}">{esc(x.label)}</span>' for x in d.actions)
+        offer = explain.money(d.offered_amount) if d.offered_amount else "—"
+        body.append(f"<tr><td><bdi>{esc(code)}</bdi></td><td>{esc(a.name)}</td><td class='num'>{explain.money(a.salary)}</td>"
+                    f"<td class='num'>{explain.money(a.amount)}</td><td class='num'>{explain.fmt(d.measures.dbr)}%</td>"
+                    f"<td class='num'>{a.credit_score}</td><td class='num'>{d.rule.number}</td>"
+                    f"<td>{actions}</td><td class='num'>{offer}</td></tr>")
     return f'<div class="table-wrap"><table class="grid">{head}{"".join(body)}</table></div>'

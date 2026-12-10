@@ -1,10 +1,10 @@
-# Midrar brand palette
+# Mizan brand palette
 [theme]
 base = "light"
-primaryColor = "#B08A4E"
-backgroundColor = "#EAE3D5"
-secondaryBackgroundColor = "#F5F1E9"
-textColor = "#111214"
+primaryColor = "#1F9E8A"
+backgroundColor = "#F7F9FA"
+secondaryBackgroundColor = "#F3F6F8"
+textColor = "#0E2A3B"
 
 [client]
 toolbarMode = "minimal"

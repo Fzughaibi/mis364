@@ -1,7 +1,8 @@
 """The decision tree in Graphviz DOT, with the path of a decision highlighted.
 
-Same logic as the decision table: C1 first (the most important condition), then C2, then C4
-on the ordering branches or C3 on the non-ordering branch. Leaves are the table's rules.
+Same logic as the decision table: C2 (credit record, a knock-out condition) at the root, then C1
+(debt burden), then C3 (job stability), then C4 (amount) on the eligible branches. Leaves are the
+table's rules.
 """
 
 from __future__ import annotations
@@ -11,14 +12,14 @@ from dataclasses import dataclass
 from decision.model import ACTION_BY_CODE, RULES, Decision
 
 NODE_TEXT: dict[str, str] = {
-    "C1": "C1: المخزون منخفض؟",
-    "C2": "C2: سينفد قبل وصول الطلب؟",
-    "C3": "C3: المنتج راكد؟",
-    "C4": "C4: القيمة > حد الموافقة؟",
+    "C1": "C1: نسبة الاستقطاع ضمن الحد؟",
+    "C2": "C2: السجل الائتماني سليم؟",
+    "C3": "C3: الاستقرار الوظيفي كافٍ؟",
+    "C4": "C4: المبلغ أكبر من الصلاحية؟",
 }
 
-COLOURS = {"ink": "#111214", "brass": "#B08A4E", "line": "#B9AE98", "bone": "#F5F1E9",
-           "ember": "#A8462A", "dim": "#8A8680"}
+COLOURS = {"ink": "#0E2A3B", "brass": "#C9A227", "line": "#B8C4CC", "bone": "#F3F6F8",
+           "ember": "#B23A3A", "dim": "#7C8B96"}
 
 
 @dataclass(frozen=True)
@@ -28,18 +29,17 @@ class Edge:
     answer: str  # "Y" or "N"
 
 
-# node id -> condition code (decision nodes) ; leaves are "R1".."R8"
+# node id -> condition code (decision nodes); leaves are "R1".."R7"
 DECISION_NODES: dict[str, str] = {
-    "n1": "C1", "n2": "C2", "n3": "C2", "n4": "C4", "n5": "C4", "n6": "C4", "n8": "C3",
+    "n1": "C2", "n2": "C1", "n3": "C3", "n4": "C3", "n5": "C4", "n6": "C4",
 }
 EDGES: tuple[Edge, ...] = (
-    Edge("n1", "n2", "Y"), Edge("n1", "n3", "N"),
-    Edge("n2", "n4", "Y"), Edge("n2", "n5", "N"),
-    Edge("n3", "n6", "Y"), Edge("n3", "n8", "N"),
-    Edge("n4", "R2", "Y"), Edge("n4", "R1", "N"),
-    Edge("n5", "R4", "Y"), Edge("n5", "R3", "N"),
-    Edge("n6", "R6", "Y"), Edge("n6", "R5", "N"),
-    Edge("n8", "R7", "Y"), Edge("n8", "R8", "N"),
+    Edge("n1", "n2", "Y"), Edge("n1", "R7", "N"),
+    Edge("n2", "n3", "Y"), Edge("n2", "n4", "N"),
+    Edge("n3", "n5", "Y"), Edge("n3", "R5", "N"),
+    Edge("n4", "n6", "Y"), Edge("n4", "R6", "N"),
+    Edge("n5", "R2", "Y"), Edge("n5", "R1", "N"),
+    Edge("n6", "R4", "Y"), Edge("n6", "R3", "N"),
 )
 
 
@@ -65,7 +65,7 @@ def _node_line(node: str, on_path: bool) -> str:
     if node in DECISION_NODES:
         return (f'{node} [label="{NODE_TEXT[DECISION_NODES[node]]}", shape=box, style="rounded,filled", '
                 f'fillcolor="{COLOURS["bone"]}", color="{colour}", penwidth={width}];')
-    fill = "#F1E3C9" if on_path else "white"
+    fill = "#FBF3D9" if on_path else "white"
     return (f'{node} [label="{leaf_label(int(node[1:]))}", shape=box, style="filled", '
             f'fillcolor="{fill}", color="{colour}", penwidth={width}];')
 
