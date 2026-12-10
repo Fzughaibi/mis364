@@ -1,5 +1,5 @@
 /* Print styles for the MIS364 case-study report (A4, Arabic RTL). */
-:root { --ink: #111214; --muted: #5E5B56; --brass: #B08A4E; --brass-deep: #7A5C2E; --bone: #F5F1E9;
+:root { --ink: #111214; --muted: #5E5B56; --brass: #B8862B; --brass-deep: #12302D; --bone: #F6F4EF;
         --line: #D6CDBB; --ember: #A8462A; --qu: #1F5C99; }
 * { box-sizing: border-box; }
 html { direction: rtl; }
@@ -57,3 +57,6 @@ figcaption { font-size: 9.4pt; color: var(--muted); margin-top: 0.2rem; }
 .toc { padding-right: 0; columns: 1; }
 h2, h3 { break-after: avoid; }
 .keep-all { break-inside: avoid; }
+
+.full td.imp { background: #E6E2DA; color: #8A8680; }
+mark { background: #FFF2A8; }

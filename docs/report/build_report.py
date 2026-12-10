@@ -1,31 +1,23 @@
-"""Build the MIS364 case-study report: docs/report/report.html -> docs/report_mis364.pdf.
+"""Build the MIS364 case-study report for «وافي»: docs/report/report.html -> docs/report_mis364.pdf (+ .docx).
 
 Run from the project root:  python3 docs/report/build_report.py
-Needs: node + playwright (Chromium) and `npm install` in docs/report (for @viz-js/viz).
-Tables, numbers and the decision tree come from the `decision` package, so the report and the
-platform always agree.
+Needs: node + playwright (Chromium), `npm install` in the project root and in docs/report, pandoc, python-docx.
+Every table and number comes from the platform's own code (docs/report/export_model.ts), so the report
+and the platform always agree. Screenshots: docs/report/screenshots.cjs. Platform link: env WAFI_URL.
 """
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
-import sys
 from html import escape
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(HERE))
 
-from decision import explain  # noqa: E402
-from decision.model import ACTIONS, CONDITIONS, RULES, decide  # noqa: E402
-from decision.samples import sample_applicants  # noqa: E402
-from decision.table import full_table  # noqa: E402
-from decision.tree import to_dot  # noqa: E402
-from ui.render import verdict_tone  # noqa: E402
-
-PLATFORM_URL = "https://mis364-jck7vcuaardzt7dpnit9nb.streamlit.app/"
+PLATFORM_URL = os.environ.get("WAFI_URL", "").strip()
 REPO_URL = "https://github.com/Fzughaibi/mis364"
 STUDENT = "فيصل الزغيبي"
 STUDENT_ID = "421111496"
@@ -33,77 +25,121 @@ OUT_PDF = ROOT / "docs" / "report_mis364.pdf"
 OUT_DOCX = ROOT / "docs" / "report_mis364.docx"
 TREE: list[str] = [""]  # the tree figure: inline SVG for the PDF, a PNG for Word
 YN = {"Y": "نعم", "N": "لا", "-": "—"}
+STATUS = {"approved": "مقبول مبدئيًا", "review": "تحت المراجعة", "rejected": "مرفوض"}
+SECTOR = {"gov": "حكومي", "private": "خاص", "retired": "متقاعد"}
+
+M = json.loads(subprocess.run(["npx", "tsx", "docs/report/export_model.ts"], cwd=ROOT, capture_output=True,
+                              text=True, check=True).stdout)
+D = M["defaults"]
 
 
 def e(text: object) -> str:
     return escape(str(text))
 
 
-# --- numbers from the model ----------------------------------------------------
-
-def simplified_table_html(active: int | None = None) -> str:
-    head = "".join(f'<th class="c">{r.number}</th>' for r in RULES)
-    rows = [f'<tr><th class="stub">القواعد</th>{head}</tr>',
-            f'<tr class="sec"><td colspan="{len(RULES) + 1}" class="stub">الشروط (Conditions)</td></tr>']
-    for i, c in enumerate(CONDITIONS):
-        cells = "".join(f'<td class="{"on" if r.number == active else ""}">{YN[r.pattern[i]]}</td>' for r in RULES)
-        rows.append(f'<tr><td class="stub"><b>{c.code}</b> {e(c.question)}</td>{cells}</tr>')
-    rows.append(f'<tr class="sec"><td colspan="{len(RULES) + 1}" class="stub">الإجراءات (Actions)</td></tr>')
-    for a in ACTIONS:
-        cells = "".join(f'<td class="{"on" if r.number == active else ""}">{"✕" if a.code in r.actions else ""}</td>'
-                        for r in RULES)
-        rows.append(f'<tr><td class="stub"><b>{a.code}</b> {e(a.label)}</td>{cells}</tr>')
-    return f'<table class="dt"><caption>جدول (5): جدول القرار المختصر</caption>{"".join(rows)}</table>'
+def money(x: float) -> str:
+    return f"{x:,.0f}" if float(x).is_integer() else f"{x:,.2f}"
 
 
-def full_table_html() -> str:
-    cols = full_table()
-    head = "".join(f'<th class="c">{c.number}</th>' for c in cols)
-    rows = [f'<tr><th class="stub">الحالة</th>{head}</tr>']
-    for i, c in enumerate(CONDITIONS):
-        rows.append(f'<tr><td class="stub"><b>{c.code}</b></td>{"".join(f"<td>{YN[col.pattern[i]]}</td>" for col in cols)}</tr>')
-    rows.append(f'<tr class="sec"><td class="stub">الإجراءات</td><td colspan="{len(cols)}"></td></tr>')
-    for a in ACTIONS:
-        rows.append(f'<tr><td class="stub"><b>{a.code}</b></td>'
-                    f'{"".join("<td>✕</td>" if a.code in col.rule.actions else "<td></td>" for col in cols)}</tr>')
-    rows.append(f'<tr class="sec"><td class="stub">تندمج في القاعدة</td>{"".join(f"<td>{col.rule.number}</td>" for col in cols)}</tr>')
-    return f'<table class="dt full"><caption>جدول (4): جدول القرار الكامل (2⁴ = 16 حالة)</caption>{"".join(rows)}</table>'
+def pct(r: float | None) -> str:
+    return "—" if r is None else f"{r * 100:.2f}".rstrip("0").rstrip(".") + "%"
 
 
-def tree_svg() -> str:
-    dot = to_dot(font="Plex Arabic")
-    svg = subprocess.run(["node", str(HERE / "render_tree.cjs")], input=dot, capture_output=True, text=True,
-                         check=True, cwd=HERE).stdout
-    return svg[svg.index("<svg"):]
+def link() -> str:
+    if PLATFORM_URL:
+        return f'<a href="{PLATFORM_URL}">{PLATFORM_URL}</a>'
+    return '<mark>[يُضاف رابط المنصة بعد النشر على Vercel]</mark>'
 
 
-def facts() -> dict[str, object]:
-    samples = sample_applicants()
-    decisions = {code: decide(a) for code, a in samples.items()}
-    tones = {code: verdict_tone(d) for code, d in decisions.items()}
-    return {"n": len(samples), "decisions": decisions,
-            "approve": list(tones.values()).count("approve"), "reduce": list(tones.values()).count("reduce"),
-            "committee": list(tones.values()).count("committee"), "reject": list(tones.values()).count("reject")}
-
-
-def sample_rows(f: dict) -> str:
-    rows = []
-    for code, d in f["decisions"].items():
-        a = d.applicant
-        acts = " + ".join(x.label for x in d.actions)
-        offer = explain.money(d.offered_amount) if d.offered_amount else "—"
-        rows.append(f'<tr><td class="c"><span class="ltr">{code}</span></td><td>{e(a.name)}</td>'
-                    f'<td class="c">{explain.money(a.salary)}</td><td class="c">{explain.money(a.amount)}</td>'
-                    f'<td class="c">{explain.fmt(d.measures.dbr)}%</td><td class="c">{a.credit_score}</td>'
-                    f'<td class="c">{d.rule.number}</td><td>{e(acts)}</td><td class="c">{offer}</td></tr>')
-    return "".join(rows)
+def link_btn() -> str:
+    href = PLATFORM_URL or "#"
+    return f'<a class="link-btn" href="{href}">فتح منصة وافي</a><br>{link()}'
 
 
 def fig(src: str, caption: str, width: str = "100%") -> str:
     return f'<figure><img src="assets/{src}" style="width:{width}"><figcaption>{caption}</figcaption></figure>'
 
 
-# --- sections ------------------------------------------------------------------
+# --- model tables -----------------------------------------------------------------
+
+def simplified_table_html() -> str:
+    rules = M["rules"]
+    head = "".join(f'<th class="c">{r["number"]}</th>' for r in rules)
+    rows = [f'<tr><th class="stub">القواعد</th>{head}</tr>',
+            f'<tr class="sec"><td colspan="{len(rules) + 1}" class="stub">الشروط (Conditions)</td></tr>']
+    for i, c in enumerate(M["conditions"]):
+        cells = "".join(f'<td>{YN[r["pattern"][i]]}</td>' for r in rules)
+        rows.append(f'<tr><td class="stub"><b>{c["id"]}</b> {e(c["question"])}</td>{cells}</tr>')
+    rows.append(f'<tr class="sec"><td colspan="{len(rules) + 1}" class="stub">الإجراءات (Actions)</td></tr>')
+    for a in M["actions"]:
+        cells = "".join(f'<td>{"✕" if a["id"] in r["actions"] else ""}</td>' for r in rules)
+        rows.append(f'<tr><td class="stub"><b>{a["id"]}</b> {e(a["label"])}</td>{cells}</tr>')
+    return f'<table class="dt"><caption>جدول (6): جدول القرار المختصر (6 قواعد)</caption>{"".join(rows)}</table>'
+
+
+def full_table_html() -> str:
+    cols = M["full"]
+    rule_actions = {r["number"]: r["actions"] for r in M["rules"]}
+    head = "".join(f'<th class="c">{c["number"]}</th>' for c in cols)
+    imp = lambda c: ' class="imp"' if c["impossible"] else ""  # noqa: E731
+    rows = [f'<tr><th class="stub">الحالة</th>{head}</tr>']
+    for cond in M["conditions"]:
+        cid = cond["id"]
+        rows.append(f'<tr><td class="stub"><b>{cid}</b></td>'
+                    + "".join(f'<td{imp(c)}>{"ن" if c["values"][cid] else "ل"}</td>' for c in cols) + "</tr>")
+    for a in M["actions"]:
+        cells = "".join(f'<td{imp(c)}>{"" if c["impossible"] else ("✕" if a["id"] in rule_actions[c["rule"]] else "")}</td>'
+                        for c in cols)
+        rows.append(f'<tr><td class="stub"><b>{a["id"]}</b></td>{cells}</tr>')
+    rows.append('<tr class="sec"><td class="stub">القاعدة</td>'
+                + "".join(f'<td{imp(c)}>{"✗" if c["impossible"] else c["rule"]}</td>' for c in cols) + "</tr>")
+    return (f'<table class="dt full"><caption>جدول (5): جدول القرار الكامل (2⁵ = 32 حالة؛ ن = نعم، ل = لا، '
+            f'✗ = حالة مستحيلة)</caption>{"".join(rows)}</table>')
+
+
+def tree_dot() -> str:
+    conds = {c["id"]: c["short"] for c in M["conditions"]}
+    labels = {r["number"]: " + ".join(a["label"] for a in M["actions"] if a["id"] in r["actions"]) for r in M["rules"]}
+    fill = {1: "#F8E3E1", 2: "#F8E3E1", 3: "#F8E3E1", 4: "#FBEFD5", 5: "#FBEFD5", 6: "#E3F1E8"}
+    lines = ['digraph G { rankdir=TB; nodesep=0.5; ranksep=0.35;',
+             'node [fontname="Plex Arabic", fontsize=13, shape=box, style="rounded,filled", fillcolor="#FFFFFF", '
+             'color="#12302D", penwidth=1.4]; edge [fontname="Plex Arabic", fontsize=12, color="#5D6662"];']
+    for cid, text in conds.items():
+        lines.append(f'{cid} [label="{cid}: {text}", shape=box, style="rounded,filled,bold", fillcolor="#F6F4EF", group=main];')
+    for n, text in labels.items():
+        lines.append(f'R{n} [label="القاعدة {n}\\n{text}", fillcolor="{fill[n]}"' + (', group=main' if n == 6 else '') + '];')
+    tree = M["tree"]
+    for i, node in enumerate(tree):
+        nxt = tree[i + 1]["cond"] if i + 1 < len(tree) else "R6"
+        lines.append(f'{node["cond"]} -> {nxt} [label=" نعم ", penwidth=1.6, color="#1F6B45", fontcolor="#1F6B45"];')
+        lines.append(f'{node["cond"]} -> R{node["noRule"]} [label=" لا ", color="#A3302A", fontcolor="#A3302A"];')
+        lines.append(f'{{rank=same; {nxt}; R{node["noRule"]};}}')
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def tree_svg() -> str:
+    svg = subprocess.run(["node", str(HERE / "render_tree.cjs")], input=tree_dot(), capture_output=True, text=True,
+                         check=True, cwd=HERE).stdout
+    return svg[svg.index("<svg"):]
+
+
+def sample_rows() -> str:
+    out = []
+    for s in M["samples"]:
+        i = s["input"]
+        out.append(f'<tr><td class="c">{s["id"]}</td><td>{SECTOR[i["sector"]]}</td><td class="c">{money(i["income"])}</td>'
+                   f'<td class="c">{money(i["obligations"])}</td><td class="c">{i["serviceMonths"]}</td>'
+                   f'<td class="c">{money(i["amount"])} / {i["termMonths"]}</td><td class="c">{money(s["installment"])}</td>'
+                   f'<td class="c">{pct(s["dbr"])}</td><td class="c">{s["rule"]}</td><td>{STATUS[s["status"]]}</td></tr>')
+    return "".join(out)
+
+
+def count(status: str) -> int:
+    return sum(1 for s in M["samples"] if s["status"] == status)
+
+
+# --- sections ---------------------------------------------------------------------
 
 def cover() -> str:
     rubric = [
@@ -119,8 +155,8 @@ def cover() -> str:
   <div class="course">مقرر تحليل وتصميم الأعمال 1</div>
   <div class="band">
     <div class="kind">دراسة حالة</div>
-    <div class="title">«ميزان»: نظام دعم قرار الموافقة على التمويل الشخصي</div>
-    <div class="sub">نموذج منطقي (شجرة قرار وجدول قرار) مع شرح للقرار (XAI)</div>
+    <div class="title">«وافي»: نظام دعم قرار قبول طلبات التمويل الشخصي</div>
+    <div class="sub">نموذج منطقي (جدول قرار وشجرة قرار) ومنصة رقمية تشرح سبب كل قرار (XAI)</div>
   </div>
   <table class="info">
     <tr><td>اسم الطالب: {STUDENT}</td><td>الرقم الجامعي: {STUDENT_ID}</td></tr>
@@ -146,78 +182,79 @@ def contents() -> str:
   <h1>المحتويات</h1>
   <ul class="toc">{lis}</ul>
   <h2>ملخص</h2>
-  <p>تتناول هذه الدراسة قرار الموافقة على طلبات التمويل الشخصي في جهة تمويل (حالة افتراضية). حُوِّلت سياسة الجهة
-  وتعليمات البنك المركزي السعودي إلى أربعة شروط (نسبة الاستقطاع، والسجل الائتماني، والاستقرار الوظيفي، ومبلغ التمويل)
-  وأربعة إجراءات (الموافقة، وعرض مبلغ أقل، ورفع الطلب للجنة الائتمان، والرفض). بُني جدول قرار كامل من 16 حالة
-  اختُصر إلى 7 قواعد، وشجرة قرار مكافئة له، ثم نُفِّذ النموذج في منصة رقمية عربية باسم «ميزان» قائمة على القواعد فقط،
-  يُدخل فيها المستخدم بيانات الطلب فيحصل على القرار فورًا، ويستطيع طلب شرح القرار: الشروط وأرقامها، والقاعدة التي
-  انطبقت، ومسارها في الشجرة، وما الذي يغيّر القرار.</p>
-  <div class="note">رابط المنصة: <a href="{PLATFORM_URL}">{PLATFORM_URL}</a></div>
+  <p>تتناول هذه الدراسة قرار قبول طلبات التمويل الشخصي في جهة تمويل (حالة افتراضية). حُوِّلت سياسة الجهة وحدود
+  البنك المركزي السعودي إلى <b>خمسة شروط</b> تُفحص بالترتيب: كفاية الراتب، والحد الأدنى لمدة العمل، ونسبة الاستقطاع من
+  الراتب، وقرب النسبة من الحد، والاستقرار الوظيفي (12 شهرًا)، و<b>خمسة إجراءات</b>: القبول المبدئي، والتحويل للمراجعة،
+  وطلب كشف حساب، والرفض، وعرض أقصى مبلغ ممكن. بُني جدول قرار كامل من 32 حالة (منها 14 حالة مستحيلة منطقيًا) اختُصر إلى
+  <b>6 قواعد</b>، وشجرة قرار مكافئة له، ثم نُفِّذ النموذج في منصة ويب عربية باسم «وافي» قائمة على القواعد فقط: يُدخل المتقدم
+  بياناته فيظهر القرار فورًا أثناء الكتابة، ويضغط «لماذا هذا القرار؟» فيرى فحص الشروط بأرقامها، والقاعدة التي انطبقت
+  مظللة في الجدول، ومسارها في الشجرة، وما الذي يغيّر القرار. ويراجع محلل الائتمان الطلبات ويعتمدها أو يطلب مستندات أو
+  يرفضها، ويعدّل حدود القواعد بإصدارات موثقة في سجل تدقيق.</p>
+  <div class="note">رابط المنصة: {link()}</div>
 </section>"""
 
 
-def problem(f: dict) -> str:
+def problem() -> str:
     return """
 <section class="chapter">
   <h1>1. تعريف المشكلة</h1>
   <h2>1.1 نبذة عن النظام محل الدراسة</h2>
-  <p>جهة تمويل (حالة افتراضية) تقدم التمويل الشخصي للموظفين والمتقاعدين بمبالغ تصل إلى عدة مئات من الآلاف ولمدة
-  حتى 60 شهرًا، ويُسدَّد بأقساط شهرية تُستقطع من الراتب. يستقبل موظف الائتمان الطلب، ويراجع الراتب والالتزامات
-  الحالية وتقرير السجل الائتماني ومدة الخدمة، ثم يقرر: هل يوافق؟ وبأي مبلغ؟ وهل يرفع الطلب للجنة الائتمان؟</p>
-  <p>تقترح هذه الدراسة نظام «ميزان» لدعم هذا القرار بطريقة <b>النمذجة المنطقية</b> (الفصل السابع): تحويل السياسة
-  إلى شروط وقواعد واضحة يمكن فحصها وتطبيقها وشرحها، بدل الاعتماد على تقدير الموظف وحده.</p>
+  <p>جهة تمويل (حالة افتراضية) تقدم التمويل الشخصي لموظفي القطاعين الحكومي والخاص وللمتقاعدين، لمدة تصل إلى 60 شهرًا،
+  ويُسدَّد بأقساط شهرية من الراتب. يقدّم العميل طلبه بالراتب والالتزامات الشهرية الحالية ومدة العمل والمبلغ والمدة، ثم
+  يراجعه محلل الائتمان ويقرر: هل يُقبل؟ أم يحتاج مراجعة ومستندات؟ أم يُرفض؟</p>
+  <p>تقترح الدراسة نظام «وافي» لدعم هذا القرار بأسلوب <b>النمذجة المنطقية</b> (الفصل السابع): تحويل السياسة إلى شروط
+  وقواعد واضحة تُطبَّق آليًا على كل طلب وتُشرح للعميل وللمحلل، مع بقاء القرار النهائي في الحالات الحدية بيد المحلل.</p>
   <h2>1.2 المشكلة</h2>
-  <p>القرار اليدوي يختلف باختلاف الموظف وخبرته وضغط العمل، فقد يُقبل طلب يتجاوز قسطه الحد النظامي من الراتب
-  فيتعثر العميل وتخالف الجهة التعليمات، أو يُرفض عميل مؤهل كان يمكن قبوله بمبلغ أقل، أو يُعتمد مبلغ كبير دون عرضه
-  على اللجنة. ولا يُكتب في الغالب <b>لماذا</b> قُبل الطلب أو رُفض، فيصعب على العميل فهم القرار وعلى المدقق مراجعته.</p>
+  <p>القرار اليدوي بطيء ويختلف باختلاف الموظف: قد يُقبل طلب يتجاوز قسطه الحد النظامي من الراتب فيتعثر العميل وتخالف الجهة
+  التعليمات، وقد يُرفض عميل كان يمكن قبوله بمبلغ أقل دون أن يُعرض عليه ذلك. والعميل لا يعرف أهليته قبل التقديم، ولا يعرف
+  غالبًا <b>لماذا</b> رُفض أو أُجّل طلبه، والمدقق لا يجد أثرًا مكتوبًا للقاعدة التي طُبّقت ولا لمن غيّر القرار.</p>
   <h2>1.3 القرار المطلوب اتخاذه</h2>
-  <div class="note">لكل طلب تمويل: <b>هل نوافق عليه كما هو، أم نعرض مبلغًا أقل، أم نرفعه للجنة الائتمان، أم نرفضه؟</b></div>
+  <div class="note">لكل طلب تمويل شخصي: <b>هل يُقبل مبدئيًا، أم يُحوَّل للمراجعة (مع طلب مستندات عند الحاجة)، أم يُرفض
+  (مع عرض أقصى مبلغ ممكن إن كان السبب ارتفاع القسط)؟</b> ولماذا؟</div>
 </section>"""
 
 
-def evidence(f: dict) -> str:
-    d = f["decisions"]
-    fahd, noura = d["APP-003"], d["APP-004"]
+def evidence() -> str:
+    s6, s7 = M["samples"][5], M["samples"][6]
     return f"""
 <section class="chapter">
   <h1>2. الأدلة وتحديد الشروط</h1>
   <h2>2.1 الأدلة على وجود المشكلة</h2>
   <ul>
-    <li><b>قيد نظامي ملزم:</b> تنص مبادئ التمويل المسؤول للأفراد الصادرة عن البنك المركزي السعودي على ألا يتجاوز
-    إجمالي الأقساط المستقطعة من الراتب 33.33% للموظف و25% للمتقاعد، وألا تزيد مدة التمويل على 60 شهرًا. أي قرار
-    يدوي يغفل هذا الحساب يعرّض الجهة لمخالفة نظامية.</li>
-    <li><b>الحساب ليس بديهيًا:</b> في الأمثلة، طلب «{e(fahd.applicant.name)}» بمبلغ {explain.money(fahd.applicant.amount)} ريال يبدو
-    معقولًا لراتب {explain.money(fahd.applicant.salary)} ريال، لكن قسطه مع التزاماته يصل إلى {explain.fmt(fahd.measures.dbr)}% من الراتب.
-    القرار الصحيح ليس الرفض ولا القبول، بل عرض {explain.money(fahd.measures.max_amount)} ريال.</li>
-    <li><b>تعدد العوامل:</b> القرار يجمع الدخل والالتزامات والسجل الائتماني ومدة الخدمة والمبلغ وصلاحية الموظف، ومع
-    تعدد التركيبات (16 حالة) يسهل أن يختلف قرار موظف عن آخر في الحالة نفسها.</li>
-    <li><b>غياب التفسير:</b> العميل المرفوض يستحق معرفة السبب، والمدقق يحتاج أن يعرف القاعدة التي طُبقت، وهذا غير
-    متاح في القرار اليدوي غير الموثق.</li>
+    <li><b>قيد نظامي ملزم:</b> تنص مبادئ الإقراض المسؤول لعملاء الأفراد الصادرة عن البنك المركزي السعودي على ألا يتجاوز
+    مجموع الأقساط المستقطعة من الراتب 33.33% للموظف و25% للمتقاعد، وألا تزيد مدة التمويل الشخصي على 60 شهرًا.</li>
+    <li><b>الحساب ليس بديهيًا:</b> طلب بمبلغ {money(s6["input"]["amount"])} ريال لراتب {money(s6["input"]["income"])} ريال
+    على 60 شهرًا يبدو معقولًا، لكن قسطه مع الالتزامات الحالية يبلغ {pct(s6["dbr"])} من الراتب، فيُرفض، والأصح أن يُعرض على
+    العميل أقصى مبلغ ممكن وهو {money(s6["maxAmount"])} ريال.</li>
+    <li><b>حالات حدية تحتاج حكمًا بشريًا:</b> طلب نسبته {pct(s7["dbr"])} ضمن الحد نظاميًا لكنه قريب جدًا منه؛ أي زيادة
+    في التزامات العميل تُخرجه عن الحد، فالأنسب تحويله للمحلل لا قبوله آليًا.</li>
+    <li><b>تعدد العوامل:</b> القرار يجمع الراتب والالتزامات ومدة العمل والقطاع والمبلغ والمدة، ومع خمسة شروط ثنائية توجد
+    32 تركيبة، فيسهل أن يختلف قرار موظف عن آخر في الحالة نفسها.</li>
+    <li><b>غياب التفسير والأثر:</b> العميل يستحق معرفة السبب، والمدقق يحتاج معرفة القاعدة وإصدار السياسة ومن اتخذ القرار اليدوي.</li>
   </ul>
   <h2>2.2 المتغيرات (المدخلات)</h2>
-  <table><caption>جدول (1): المتغيرات التي يدخلها المستخدم لكل طلب</caption>
-    <tr><th>المتغير</th><th>المعنى</th><th>الوحدة</th></tr>
-    <tr><td>الراتب الشهري أو المعاش</td><td>الدخل الذي تُحسب منه نسبة الاستقطاع</td><td>ريال</td></tr>
-    <tr><td>الأقساط الشهرية الحالية</td><td>التزامات العميل القائمة</td><td>ريال</td></tr>
-    <tr><td>مبلغ التمويل المطلوب</td><td>أصل التمويل</td><td>ريال</td></tr>
-    <tr><td>مدة التمويل</td><td>حتى 60 شهرًا</td><td>شهر</td></tr>
-    <tr><td>الدرجة الائتمانية</td><td>من تقرير السجل الائتماني (300–900)</td><td>درجة</td></tr>
-    <tr><td>تعثر قائم</td><td>هل يوجد دين متأخر غير مسدد في السجل الآن</td><td>نعم/لا</td></tr>
-    <tr><td>مدة الخدمة</td><td>لدى جهة العمل الحالية</td><td>شهر</td></tr>
-    <tr><td>متقاعد</td><td>يغيّر حد الاستقطاع ولا ينطبق عليه شرط مدة الخدمة</td><td>نعم/لا</td></tr>
+  <table><caption>جدول (1): المتغيرات التي يدخلها المتقدم</caption>
+    <tr><th>المتغير</th><th>المعنى</th><th>الوحدة / القيم</th></tr>
+    <tr><td>الراتب الشهري الإجمالي (أو المعاش)</td><td>الدخل الذي تُحسب منه نسبة الاستقطاع</td><td>ريال</td></tr>
+    <tr><td>الالتزامات الشهرية الحالية</td><td>مجموع الأقساط القائمة</td><td>ريال</td></tr>
+    <tr><td>مدة العمل لدى الجهة الحالية</td><td>مؤشر الاستقرار الوظيفي</td><td>شهر</td></tr>
+    <tr><td>جهة العمل</td><td>تحدد الحد الأدنى لمدة العمل وحد الاستقطاع</td><td>حكومي / خاص / متقاعد</td></tr>
+    <tr><td>مبلغ التمويل المطلوب</td><td>أصل التمويل</td><td>ريال (1,000 على الأقل)</td></tr>
+    <tr><td>مدة السداد</td><td>عدد الأقساط</td><td>6 – 60 شهرًا</td></tr>
   </table>
-  <p>ومن هذه المتغيرات يحسب النظام (بنسبة ربح سنوية ثابتة 4%): <b>إجمالي السداد</b> = المبلغ × (1 + 4% × المدة ÷ 12)،
-  و<b>القسط</b> = إجمالي السداد ÷ المدة، و<b>نسبة الاستقطاع</b> = (الأقساط الحالية + القسط الجديد) ÷ الراتب،
-  و<b>أكبر مبلغ ممكن</b> = (الحد × الراتب − الأقساط الحالية) × المدة ÷ (1 + 4% × المدة ÷ 12).</p>
+  <p>ومنها يحسب النظام (بهامش ربح ثابت {pct(D["annualRate"])} سنويًا): <b>المعامل</b> = 1 + {pct(D["annualRate"])} × المدة ÷ 12،
+  و<b>القسط</b> = المبلغ × المعامل ÷ المدة، و<b>نسبة الاستقطاع</b> = (الالتزامات + القسط) ÷ الراتب، و<b>أقصى قسط</b> =
+  الحد × الراتب − الالتزامات، و<b>أقصى مبلغ</b> = أقصى قسط × المدة ÷ المعامل (مقرّبًا لأقل 100 ريال).</p>
   <h2>2.3 الشروط التي تؤثر في القرار</h2>
-  <table><caption>جدول (2): الشروط وقيم السياسة الافتراضية (قابلة للتعديل في المنصة)</caption>
-    <tr><th>الرمز</th><th>الشرط</th><th>طريقة الحساب</th></tr>
-    <tr><td>C1</td><td>نسبة الاستقطاع ضمن الحد</td><td>نسبة الاستقطاع ≤ 33.33% للموظف أو ≤ 25% للمتقاعد</td></tr>
-    <tr><td>C2</td><td>السجل الائتماني سليم</td><td>الدرجة الائتمانية ≥ 600 <b>و</b> لا يوجد تعثر قائم</td></tr>
-    <tr><td>C3</td><td>الاستقرار الوظيفي كافٍ</td><td>مدة الخدمة ≥ 12 شهرًا <b>أو</b> العميل متقاعد</td></tr>
-    <tr><td>C4</td><td>المبلغ أكبر من صلاحية الموظف</td><td>المبلغ المطلوب &gt; 150,000 ريال</td></tr>
+  <table><caption>جدول (2): الشروط وقيمها الافتراضية (يعدّلها المحلل في المنصة)</caption>
+    <tr><th>الرمز</th><th>الشرط</th><th>طريقة الحساب</th><th>المصدر</th></tr>
+    <tr><td>C1</td><td>الراتب كافٍ</td><td>الراتب ≥ {money(D["minIncome"])} ريال</td><td>سياسة الجهة</td></tr>
+    <tr><td>C2</td><td>مدة العمل ≥ الحد الأدنى للقطاع</td><td>≥ {D["minServiceGov"]} أشهر (حكومي)، ≥ {D["minServicePrivate"]} أشهر (خاص)، أو متقاعد</td><td>سياسة الجهة</td></tr>
+    <tr><td>C3</td><td>نسبة الاستقطاع ضمن الحد</td><td>≤ 33.33% للموظف، ≤ 25% للمتقاعد</td><td>البنك المركزي السعودي</td></tr>
+    <tr><td>C4</td><td>النسبة بعيدة عن الحد</td><td>النسبة ≤ الحد − {pct(D["reviewMargin"])} (خارج آخر 3 نقاط قبل الحد)</td><td>سياسة الجهة</td></tr>
+    <tr><td>C5</td><td>الاستقرار الوظيفي</td><td>مدة العمل ≥ {D["reviewServiceMonths"]} شهرًا، أو متقاعد</td><td>سياسة الجهة</td></tr>
   </table>
-  <p>كل شرط له قيمتان فقط (نعم / لا)، فعدد الحالات الممكنة 2⁴ = 16 حالة.</p>
+  <p>كل شرط له قيمتان (نعم / لا)، فعدد التركيبات 2⁵ = 32. والشروط <b>مرتبة</b>: أول شرط لا يتحقق يحدد القرار.</p>
 </section>"""
 
 
@@ -227,101 +264,112 @@ def outcomes() -> str:
   <h1 style="margin-top:1.2rem">3. تحديد النتائج (القرارات الممكنة)</h1>
   <table><caption>جدول (3): الإجراءات الممكنة</caption>
     <tr><th>الرمز</th><th>الإجراء</th><th>متى يُستخدم</th></tr>
-    <tr><td>A1</td><td>الموافقة على التمويل</td><td>الطلب يستوفي الشروط بالمبلغ المطلوب</td></tr>
-    <tr><td>A2</td><td>عرض مبلغ أقل يناسب نسبة الاستقطاع</td><td>العميل مؤهل لكن القسط يتجاوز الحد، فيُعرض أكبر مبلغ يناسب دخله</td></tr>
-    <tr><td>A3</td><td>رفع الطلب للجنة الائتمان</td><td>المبلغ كبير، أو مدة الخدمة قصيرة مع قدرة سداد سليمة</td></tr>
-    <tr><td>A4</td><td>رفض الطلب</td><td>السجل الائتماني غير سليم، أو القسط مرتفع مع عدم استقرار وظيفي</td></tr>
+    <tr><td>A1</td><td>قبول مبدئي</td><td>كل الشروط متحققة</td></tr>
+    <tr><td>A2</td><td>تحويل للمراجعة</td><td>النسبة قريبة من الحد، أو مدة العمل أقل من سنة</td></tr>
+    <tr><td>A3</td><td>طلب كشف حساب 3 أشهر</td><td>مدة العمل أقل من 12 شهرًا (للتحقق من انتظام الراتب)</td></tr>
+    <tr><td>A4</td><td>رفض الطلب</td><td>الراتب أقل من الحد، أو مدة العمل أقل من الحد الأدنى، أو النسبة فوق الحد</td></tr>
+    <tr><td>A5</td><td>عرض أقصى مبلغ ممكن</td><td>مع الرفض بسبب النسبة: يُعرض على العميل المبلغ الذي يجعل قسطه ضمن الحد</td></tr>
   </table>
-  <p>هذه الإجراءات تغطي القرارات المعتادة في جهات التمويل: القبول، والقبول المشروط بتعديل المبلغ، والتصعيد لصاحب صلاحية
-  أعلى، والرفض. وقد يجتمع إجراءان في قرار واحد (مثل الموافقة مع رفع الطلب للجنة).</p>
+  <p>فتكون الحالة الآلية للطلب واحدة من ثلاث: <b>مقبول مبدئيًا</b> (A1)، أو <b>تحت المراجعة</b> (A2، وقد يصحبها A3)،
+  أو <b>مرفوض</b> (A4، وقد يصحبها A5). ثم يتخذ المحلل قرارًا يدويًا منفصلًا: <b>اعتماد</b> أو <b>طلب مستندات</b> أو <b>رفض</b>.</p>
 </section>"""
 
 
 def alternatives() -> str:
     rows = [
-        ("1. الاستمرار في المراجعة اليدوية", "لا تكلفة إضافية؛ يستفيد من خبرة موظف الائتمان",
-         "بطيء؛ غير موحد بين الموظفين؛ احتمال خطأ في حساب نسبة الاستقطاع؛ لا يوجد تفسير مكتوب"),
+        ("1. الاستمرار في المراجعة اليدوية", "لا تكلفة إضافية؛ يستفيد من خبرة المحلل",
+         "بطيء؛ غير موحد؛ احتمال خطأ في حساب نسبة الاستقطاع؛ لا تفسير مكتوب ولا أثر للتدقيق"),
         ("2. حاسبة نسبة استقطاع في جدول بيانات", "بسيطة وسريعة؛ تمنع تجاوز الحد النظامي",
-         "تعالج شرطًا واحدًا فقط؛ لا تنظر للسجل الائتماني ولا الاستقرار الوظيفي ولا الصلاحيات؛ لا تعطي قرارًا"),
-        ("3. نموذج تقييم ائتماني إحصائي (Scorecard)", "يقدّر احتمال التعثر بدقة مع بيانات كثيرة",
-         "يحتاج بيانات تاريخية كبيرة عن التعثر؛ مكلف في البناء والتحديث؛ أصعب في الشرح للعميل والمدقق"),
-        ("4. نموذج قرار منطقي (شجرة + جدول) مع منصة شارحة", "يلتزم بالتعليمات آليًا؛ نفس المدخلات تعطي نفس القرار؛ كل قرار يُشرح بقاعدة؛ سهل التدقيق والتعديل؛ بلا تكلفة تشغيل",
-         "يعتمد على جودة الحدود المختارة؛ لا يقدّر احتمال التعثر بدقة؛ لا يغطي ما لم يُكتب في القواعد"),
+         "تعالج شرطًا واحدًا؛ لا تنظر لمدة العمل أو الحالات الحدية؛ لا تعطي قرارًا ولا تحفظ الطلبات"),
+        ("3. نموذج تقييم ائتماني إحصائي (Scorecard)", "يقدّر احتمال التعثر بدقة عند توفر بيانات كثيرة",
+         "يحتاج بيانات تعثر تاريخية كبيرة؛ مكلف في البناء والتحديث؛ أصعب في الشرح للعميل والمدقق"),
+        ("4. نموذج قرار منطقي (جدول + شجرة) في منصة شارحة مع مراجعة بشرية",
+         "يلتزم بالحدود النظامية آليًا؛ نفس المدخلات تعطي نفس القرار؛ كل قرار يُشرح بقاعدة؛ الحالات الحدية للمحلل؛ "
+         "سجل تدقيق وإصدارات للقواعد؛ تكلفة منخفضة",
+         "يعتمد على جودة الحدود المختارة؛ لا يقدّر احتمال التعثر؛ لا يغطي ما لم يُكتب في القواعد"),
     ]
     body = "".join(f"<tr><td>{a}</td><td>{b}</td><td>{c}</td></tr>" for a, b, c in rows)
     return f"""
 <section class="chapter">
   <h1>4. بدائل الحل واختيار البديل المناسب</h1>
-  <table><caption>جدول: بدائل الحل وإيجابياتها وسلبياتها</caption>
+  <table><caption>جدول (4): بدائل الحل وإيجابياتها وسلبياتها</caption>
     <tr><th style="width:28%">البديل</th><th>الإيجابيات</th><th>السلبيات</th></tr>{body}</table>
   <h2>4.1 البديل المختار</h2>
-  <p>اخترنا <b>البديل الرابع</b>: نموذج قرار منطقي تنفذه منصة رقمية تشرح قراراتها. فهو يعالج أسباب المشكلة مباشرة:
-  يطبق حد الاستقطاع النظامي في كل طلب، ويجمع الشروط الأربعة في قرار واحد موحد (وهو ما ينقص البديل الثاني)، ويشرح كل
-  قرار بقاعدة واضحة دون الحاجة لبيانات تعثر تاريخية (وهو ما ينقص البديل الثالث). ويمكن لاحقًا إضافة نموذج تقييم
-  إحصائي كشرط إضافي داخل الجدول نفسه.</p>
+  <p>اخترنا <b>البديل الرابع</b> لأنه يعالج أسباب المشكلة مباشرة: يطبق حد الاستقطاع النظامي في كل طلب، ويجمع الشروط
+  الخمسة في قرار واحد موحد (وهو ما ينقص البديل الثاني)، ويشرح كل قرار بقاعدة دون الحاجة لبيانات تعثر تاريخية (وهو ما ينقص
+  البديل الثالث)، ويُبقي الحكم البشري في الحالات الحدية (وهي ميزة البديل الأول) مع توثيقه. ويمكن لاحقًا إضافة درجة ائتمانية
+  إحصائية شرطًا إضافيًا في الجدول نفسه.</p>
   <h2>4.2 كيفية التنفيذ</h2>
   <ol>
-    <li>اعتماد الشروط والحدود مع إدارة الائتمان والالتزام (حدود البنك المركزي، الدرجة 600، 12 شهر خدمة، صلاحية 150,000 ريال).</li>
-    <li>بناء جدول القرار وشجرة القرار والتحقق من أنهما كاملان وغير متعارضين (القسم 5).</li>
-    <li>بناء المنصة ونشرها، وتجربتها على طلبات افتراضية تغطي كل القواعد (القسم 6).</li>
-    <li>تشغيل تجريبي لمدة شهر بالتوازي مع القرار اليدوي، ومقارنة القرارات المختلفة ومراجعة أسبابها.</li>
-    <li>ربط المنصة بنظام الطلبات وبتقرير السجل الائتماني آليًا، ومراجعة الحدود كل ربع سنة بناءً على نسب التعثر الفعلية.</li>
+    <li>اعتماد الشروط والحدود مع إدارة الائتمان والالتزام (حدود البنك المركزي، الحد الأدنى للراتب ولمدة العمل، هامش المراجعة).</li>
+    <li>بناء جدول القرار الكامل واختصاره وبناء الشجرة، والتحقق من أنهما كاملان وغير متعارضين (القسم 5).</li>
+    <li>بناء المنصة: محرك القرار، وواجهة المتقدم مع الشرح، ولوحة المحلل، وصفحة تعديل القواعد، وسجل التدقيق (القسم 6).</li>
+    <li>اختبار المحرك آليًا على كل قاعدة وعلى الحدود، وتجربة المنصة بطلبات افتراضية تغطي القواعد الست.</li>
+    <li>تشغيل تجريبي بالتوازي مع القرار اليدوي لمدة شهر، ومقارنة القرارات المختلفة ومراجعة أسبابها، ثم ضبط الحدود.</li>
+    <li>ربط المنصة لاحقًا بمصادر التحقق من الراتب والسجل الائتماني، ومراجعة الحدود دوريًا بناءً على نسب التعثر الفعلية.</li>
   </ol>
 </section>"""
 
 
-def logical_model(f: dict) -> str:
+def logical_model() -> str:
+    reasons = "".join(f'<tr><td class="c">{r["number"]}</td><td dir="ltr" class="c">'
+                      + " ∧ ".join(f'{M["conditions"][i]["id"]}={p}' for i, p in enumerate(r["pattern"]) if p != "-")
+                      + f'</td><td>{" + ".join(r["actions"])}</td><td>{e(r["reason"])}</td></tr>' for r in M["rules"])
+    merged = {r["number"]: sum(1 for c in M["full"] if not c["impossible"] and c["rule"] == r["number"]) for r in M["rules"]}
+    impossible = sum(1 for c in M["full"] if c["impossible"])
     return f"""
 <section class="chapter">
   <h1>5. بناء النموذج المنطقي</h1>
   <h2>5.1 وصف العملية بالإنجليزية المهيكلة (Structured English)</h2>
 <pre>FOR EACH application DO
-    installment = amount * (1 + profit_rate * term / 12) / term
-    dbr         = (obligations + installment) / salary * 100
-    cap         = 25% IF retired ELSE 33.33%
-    IF credit_score &lt; 600 OR has_default                       -- C2 = N
-        reject (A4)
-    ELSE IF dbr &lt;= cap                                          -- C1 = Y
-        IF service_months &gt;= 12 OR retired                      -- C3 = Y
-            approve (A1)
-            IF amount &gt; 150000 THEN send to credit committee (A3) -- C4
-        ELSE
-            send to credit committee (A3)
-    ELSE                                                        -- C1 = N
-        IF service_months &gt;= 12 OR retired                      -- C3 = Y
-            offer the largest amount that fits the cap (A2)
-            IF amount &gt; 150000 THEN send to credit committee (A3) -- C4
-        ELSE
-            reject (A4)
+    factor      = 1 + annual_rate * term / 12
+    installment = amount * factor / term
+    limit       = 25% IF retired ELSE 33.33%
+    dbr         = (obligations + installment) / income
+    IF income &lt; 3000                                   -- C1 = N
+        reject (A4)                                     -- rule 1
+    ELSE IF NOT retired AND service &lt; min_service      -- C2 = N (gov 3, private 6)
+        reject (A4)                                     -- rule 2
+    ELSE IF dbr &gt; limit                                 -- C3 = N
+        reject (A4) AND show max amount (A5)            -- rule 3
+    ELSE IF dbr &gt; limit - 3 points                      -- C4 = N
+        send to review (A2)                             -- rule 4
+    ELSE IF NOT retired AND service &lt; 12                -- C5 = N
+        send to review (A2) AND ask for statement (A3)  -- rule 5
+    ELSE
+        approve (A1)                                    -- rule 6
 END FOR</pre>
   <h2>5.2 جدول القرار الكامل</h2>
-  <p>بدأنا بالجدول الكامل: كل التركيبات الممكنة للشروط الأربعة (16 عمودًا)، ولكل عمود الإجراءات المناسبة.</p>
+  <p>بدأنا بالجدول الكامل: كل تركيبات الشروط الخمسة (32 عمودًا)، ولكل عمود إجراءاته. وفيه <b>{impossible} حالة مستحيلة</b>
+  منطقيًا (مظللة): لا يمكن أن تكون النسبة «بعيدة عن الحد» وهي فوقه (C4 = نعم مع C3 = لا)، ومن عمل 12 شهرًا تجاوز حتمًا الحد
+  الأدنى لأي قطاع (C5 = نعم مع C2 = لا).</p>
   {full_table_html()}
   <h2>5.3 اختصار جدول القرار</h2>
-  <p>طبقنا خطوات الاختصار في المقرر: قارنّا الأعمدة التي تعطي الإجراءات نفسها، ووضعنا «—» مكان الشرط الذي لا يغيّر القرار:</p>
+  <p>طبقنا خطوات الاختصار في المقرر: حذفنا الحالات المستحيلة، ثم دمجنا الأعمدة التي تعطي الإجراءات نفسها ووضعنا «—» مكان
+  الشرط الذي لا يغيّر القرار. فلما كان الترتيب يجعل أول شرط فاشل هو الحاسم، صار كل شرط بعده بلا أثر:</p>
   <ul>
-    <li>عندما يكون السجل الائتماني غير سليم (C2 = لا) يُرفض الطلب أيًّا كانت الشروط الأخرى، فاندمجت 8 أعمدة في القاعدة 7.</li>
-    <li>عندما تكون مدة الخدمة قصيرة (C3 = لا) لا يغيّر المبلغ (C4) القرار: إما لجنة (القاعدة 5) أو رفض (القاعدة 6).</li>
+    <li>C1 = لا ⇐ رفض مهما كانت بقية الشروط: اندمجت {merged[1]} أعمدة ممكنة في القاعدة 1.</li>
+    <li>C2 = لا ⇐ رفض: {merged[2]} أعمدة في القاعدة 2. و C3 = لا ⇐ رفض مع عرض أقصى مبلغ: {merged[3]} عمودان في القاعدة 3.</li>
+    <li>C4 = لا ⇐ مراجعة: {merged[4]} عمودان في القاعدة 4. وبقيت القاعدتان 5 و6 عمودًا واحدًا لكل منهما.</li>
   </ul>
-  <p>فصار الجدول <b>7 قواعد بدل 16</b>، وكل حالة من الـ 16 تقع تحت قاعدة واحدة فقط (الجدول كامل وغير متعارض،
-  وهذا مُتحقق منه آليًا في اختبارات المنصة).</p>
+  <p>فصار الجدول <b>6 قواعد بدل 32 حالة</b>، وكل حالة ممكنة تقع تحت قاعدة واحدة فقط (الجدول كامل وغير متعارض)، وهذا
+  متحقق منه آليًا في اختبارات المنصة.</p>
   {simplified_table_html()}
-  <table><caption>جدول (6): سبب كل قاعدة</caption>
-    <tr><th class="c">القاعدة</th><th>السبب</th></tr>
-    {"".join(f'<tr><td class="c">{r.number}</td><td>{e(r.reason)}</td></tr>' for r in RULES)}
+  <table><caption>جدول (7): القواعد بصيغة IF … THEN وسبب كل قاعدة</caption>
+    <tr><th class="c">القاعدة</th><th class="c">IF</th><th>THEN</th><th>السبب</th></tr>{reasons}
   </table>
   <h2>5.4 شجرة القرار</h2>
-  <p>الجذر هو السجل الائتماني C2 لأنه شرط إقصائي يحسم القرار وحده، ثم نسبة الاستقطاع C1، ثم الاستقرار الوظيفي C3،
-  ثم مبلغ التمويل C4 في الفروع التي يُقبل فيها الطلب أو يُعرض فيها مبلغ أقل. كل ورقة في الشجرة هي قاعدة من الجدول
-  المختصر، فالشجرة والجدول نموذجان متكافئان للمنطق نفسه.</p>
-  <figure class="keep">{TREE[0]}<figcaption>شكل (1): شجرة القرار (تُقرأ من اليمين إلى اليسار)</figcaption></figure>
+  <p>الشروط في الشجرة بترتيب الجدول نفسه: الشروط الإقصائية أولًا (الراتب ثم مدة العمل ثم الحد النظامي)، ثم شروط المراجعة.
+  كل فرع «لا» ينتهي بقاعدة، وفرع «نعم» ينتقل للشرط التالي، فكل ورقة في الشجرة قاعدة من الجدول المختصر والنموذجان متكافئان.</p>
+  <figure class="keep">{TREE[0]}<figcaption>شكل (1): شجرة القرار</figcaption></figure>
   <h2>5.5 تطبيق النموذج على طلبات افتراضية</h2>
-  <table><caption>جدول (7): قرارات النموذج على 12 طلبًا افتراضيًا</caption>
-    <tr><th>الرقم</th><th>المتقدم</th><th>الراتب</th><th>المبلغ</th><th>الاستقطاع</th><th>الدرجة</th><th>القاعدة</th><th>القرار</th><th>المبلغ المعروض</th></tr>
-    {sample_rows(f)}
+  <table><caption>جدول (8): قرارات النموذج على {len(M["samples"])} طلبات افتراضية (البيانات التجريبية في المنصة)</caption>
+    <tr><th>#</th><th>القطاع</th><th>الراتب</th><th>الالتزامات</th><th>مدة العمل</th><th>المبلغ / المدة</th><th>القسط</th>
+    <th>الاستقطاع</th><th>القاعدة</th><th>القرار</th></tr>
+    {sample_rows()}
   </table>
-  <p>من 12 طلبًا: <b>{f["approve"]}</b> مقبولة، و<b>{f["reduce"]}</b> بمبلغ أقل، و<b>{f["committee"]}</b> بانتظار اللجنة،
-  و<b>{f["reject"]}</b> مرفوضة، وكل قاعدة من القواعد السبع انطبقت على طلب واحد على الأقل.</p>
+  <p>النتيجة: <b>{count("approved")}</b> مقبولة مبدئيًا، و<b>{count("review")}</b> تحت المراجعة، و<b>{count("rejected")}</b>
+  مرفوضة، وكل قاعدة من القواعد الست انطبقت على طلب واحد على الأقل، ومنها متقاعدان (حد 25%).</p>
 </section>"""
 
 
@@ -330,106 +378,127 @@ def digital() -> str:
 <section class="chapter">
   <h1>6. النموذج الرقمي وشرح القرار (XAI)</h1>
   <h2>6.1 المنصة</h2>
-  <p>بُنيت منصة ويب عربية (من اليمين لليسار) باسم «ميزان» وهوية بصرية خاصة بها (رمز الميزان، وألوان الكحلي والتركوازي
-  والذهبي)، ونُشرت على Streamlit Community Cloud:</p>
-  <p style="text-align:center"><a class="link-btn" href="{PLATFORM_URL}">فتح منصة ميزان</a><br>
-  <a href="{PLATFORM_URL}">{PLATFORM_URL}</a></p>
-  <p>تتكون المنصة من خمس صفحات: <b>اتخاذ القرار</b>، و<b>شجرة القرار</b>، و<b>جدول القرار</b> (المختصر والكامل)،
-  و<b>كل الطلبات</b>، و<b>عن النظام</b>. وفي الشريط الجانبي «سياسة جهة التمويل»: حدود الاستقطاع، وأدنى درجة ائتمانية،
-  وأدنى مدة خدمة، وصلاحية الموظف، ونسبة الربح، ويتغير القرار مباشرة عند تغييرها.</p>
+  <p>بُنيت منصة ويب عربية بالكامل (من اليمين لليسار) باسم «وافي» وشعار «قرار تمويل واضح وسببه معه»، تعمل على الحاسب
+  والجوال، وفيها دوران: <b>المتقدم</b> و<b>محلل الائتمان</b>:</p>
+  <p style="text-align:center">{link_btn()}</p>
+  <table><caption>جدول (9): صفحات المنصة</caption>
+    <tr><th>الصفحة</th><th>لمن</th><th>المحتوى</th></tr>
+    <tr><td>الرئيسية</td><td>الجميع</td><td>تعريف بالمنصة، والشروط الخمسة، والحسابات التجريبية</td></tr>
+    <tr><td>احسب أهليتي</td><td>الجميع (بلا تسجيل)</td><td>إدخال البيانات والقرار الفوري، وزر «لماذا هذا القرار؟»، وإرسال الطلب بعد تسجيل الدخول</td></tr>
+    <tr><td>النموذج المنطقي</td><td>الجميع</td><td>الشروط والإجراءات وطريقة الحساب، وجدول القرار المختصر والكامل، والشجرة، والإنجليزية المهيكلة</td></tr>
+    <tr><td>طلباتي</td><td>المتقدم</td><td>الطلبات المرسلة، وقرارها الآلي، وقرار المحلل وملاحظته</td></tr>
+    <tr><td>الطلبات</td><td>المحلل</td><td>مؤشرات (الإجمالي، المقبول، تحت المراجعة، المرفوض)، وجدول الطلبات مع التصفية والبحث</td></tr>
+    <tr><td>تفاصيل الطلب</td><td>المحلل</td><td>فحص الشروط واحدًا واحدًا، والشرح، وأزرار «اعتماد» و«طلب مستندات» و«رفض» مع ملاحظة، وسجل القرارات</td></tr>
+    <tr><td>قواعد القرار</td><td>المحلل</td><td>تعديل الحدود؛ كل حفظ إصدار جديد، والطلبات السابقة تبقى بقواعد إصدارها</td></tr>
+    <tr><td>سجل التدقيق</td><td>المحلل</td><td>من غيّر ماذا ومتى: الطلبات والقرارات اليدوية وتعديل القواعد</td></tr>
+  </table>
   <h2>6.2 كيف تحقق المنصة المتطلبات</h2>
   <table>
-    <tr><th>المتطلب</th><th>ما تقدمه المنصة</th></tr>
-    <tr><td>إدخال البيانات</td><td>اختيار طلب من 12 مثالًا افتراضيًا (تُملأ قيمه تلقائيًا ويمكن تعديلها) أو إدخال طلب جديد، مع التحقق من صحة القيم (المدة حتى 60 شهرًا، الدرجة بين 300 و900، لا قيم سالبة).</td></tr>
-    <tr><td>القرار الفوري</td><td>بطاقة ملونة تظهر مع كل تعديل: النتيجة (مقبول، مقبول بمبلغ أقل، بانتظار اللجنة، مرفوض)، والإجراءات، ورقم القاعدة، والقسط، ونسبة الاستقطاع، والمبلغ المعروض.</td></tr>
-    <tr><td>التجربة التفاعلية</td><td>تعديل أي قيمة أو أي حد من سياسة الجهة يغيّر القرار فورًا؛ وصفحة «كل الطلبات» تطبق النموذج على الأمثلة كلها.</td></tr>
-    <tr><td>شرح القرار عند الطلب (XAI)</td><td>زر «لماذا هذا القرار؟» يعرض أربعة أجزاء (الشكلان 3 و4).</td></tr>
+    <tr><th style="width:24%">المتطلب</th><th>ما تقدمه المنصة</th></tr>
+    <tr><td>إدخال البيانات</td><td>نموذج بستة حقول مع تحقق فوري من القيم (لا قيم سالبة، المبلغ 1,000 ريال على الأقل، المدة 6–60 شهرًا)، ويقبل الأرقام العربية والإنجليزية. ويُعاد التحقق والحساب في الخادم عند الإرسال.</td></tr>
+    <tr><td>القرار الفوري</td><td>بطاقة تتحدث مع كل رقم: الحالة (أيقونة وكلمة ولون)، ورقم القاعدة، ورسالة بسبب واحد مثل «نسبة التزاماتك 47.78% من راتبك، والحد 33.33%»، والقسط، والنسبة، وأقصى قسط وأقصى مبلغ ممكنين.</td></tr>
+    <tr><td>التجربة التفاعلية</td><td>تغيير أي قيمة يغيّر القرار فورًا، ويستطيع المحلل تغيير الحدود ورؤية أثرها على الطلبات الجديدة.</td></tr>
+    <tr><td>شرح القرار عند الطلب (XAI)</td><td>زر «لماذا هذا القرار؟» للمتقدم، ولوحة الشرح نفسها في صفحة تفاصيل الطلب للمحلل (القسم 6.3).</td></tr>
   </table>
-  {fig("app-rule.png", "شكل (2): إدخال طلب «نورة» والقرار الفوري: عرض مبلغ أقل مع رفع الطلب للجنة الائتمان (القاعدة 4)", "85%")}
+  {fig("w-apply.png", "شكل (2): صفحة «احسب أهليتي»: البيانات والقرار الفوري (الطلب مرفوض بالقاعدة 3 مع أقصى مبلغ ممكن)", "92%")}
   <h2>6.3 شرح القرار (XAI)</h2>
-  <p>الشرح يُبنى من الشروط والقواعد نفسها التي اتُّخذ بها القرار، فهو مطابق دائمًا لما قرره النظام:</p>
+  <p>الشرح لا يُكتب يدويًا ولا يُولَّد بنموذج لغوي، بل يُبنى من الشروط والقواعد نفسها التي اتُّخذ بها القرار، فهو مطابق
+  دائمًا لما قرره النظام. ويتكون من أربعة أجزاء:</p>
   <ol>
-    <li><b>الشروط وقيمها:</b> لكل شرط سؤاله، والأرقام التي حُسب منها (القسط، ونسبة الاستقطاع والحد، والدرجة، ومدة الخدمة)،
-    وإجابته، وهل أثّر في القرار أم كان «—» في هذه القاعدة.</li>
-    <li><b>القاعدة التي انطبقت:</b> بصيغة IF … THEN، مع تظليل عمودها في جدول القرار.</li>
-    <li><b>مسار القرار في الشجرة:</b> الفروع التي مر بها القرار مرسومة بخط عريض.</li>
-    <li><b>ما الذي يغيّر القرار؟</b> لكل شرط مؤثر: لو تغيرت إجابته، ما القاعدة التي ستنطبق (تفسير مضاد للواقع، Counterfactual)،
-    وهذا يخبر العميل المرفوض بما يحتاج تحسينه.</li>
+    <li><b>فحص الشروط بالترتيب:</b> لكل شرط رقمه وسؤاله والقيمتان المقارنتان (مثل «47.78% مقابل 33.33%»)، ونتيجته:
+    نجح، أو فشل، أو تحذير (شروط المراجعة)، أو «لم يُفحص» لأن شرطًا قبله حسم القرار (شكل 3).</li>
+    <li><b>القاعدة التي انطبقت:</b> رقمها وسببها وصيغتها IF … THEN، مع تظليل عمودها في جدول القرار (شكل 4).</li>
+    <li><b>مسار القرار في الشجرة:</b> الفروع التي مر بها الطلب مظللة حتى الورقة التي انتهى إليها (شكل 5).</li>
+    <li><b>ما الذي يغيّر القرار؟</b> تفسير مضاد للواقع (Counterfactual) بأرقام محسوبة من القواعد نفسها، مثل المبلغ الذي
+    يصبح به الطلب ضمن الحد، والمبلغ الذي يُقبل به مباشرة، أو عدد الأشهر الباقية لاكتمال مدة العمل (شكل 6).</li>
   </ol>
-  {fig("app-why-1.png", "شكل (3): شرح قرار طلب «خالد»: الشروط وأرقامها، والقاعدة 1 مظللة في جدول القرار", "85%")}
-  {fig("app-why-2.png", "شكل (4): مسار القرار في الشجرة، وما الذي يغيّر القرار", "80%")}
-  {fig("app-batch.png", "شكل (5): صفحة «كل الطلبات»: ملخص القرارات على الطلبات الافتراضية", "80%")}
-  <h2>6.4 أدوات البناء</h2>
+  {fig("w-why-checks.png", "شكل (3): الجزء الأول من الشرح: فحص الشروط بالترتيب وأرقامها", "70%")}
+  {fig("w-why-rule.png", "شكل (4): الجزء الثاني: القاعدة 3 بصيغة IF … THEN ومظللة في جدول القرار", "70%")}
+  {fig("w-why-tree.png", "شكل (5): الجزء الثالث: مسار القرار في الشجرة", "62%")}
+  {fig("w-why-whatif.png", "شكل (6): الجزء الرابع: ما الذي يغيّر القرار", "70%")}
+  <h2>6.4 جهة المحلل: المراجعة البشرية والتدقيق</h2>
+  <p>القرار الآلي لا يُلغى ولا يُعدَّل، بل يتخذ المحلل قرارًا يدويًا منفصلًا يُحفظ معه اسمه ووقته وملاحظته (والملاحظة إلزامية
+  عند الرفض أو طلب المستندات). ويُحفظ مع كل طلب رقم إصدار القواعد ونسخة منها، فيبقى القرار قابلًا للشرح حتى لو تغيّرت
+  الحدود لاحقًا، وكل تعديل على القواعد يُسجَّل في سجل التدقيق بالقيمة السابقة والجديدة.</p>
+  {fig("w-officer.png", "شكل (7): لوحة المحلل: المؤشرات وجدول الطلبات مع التصفية والبحث", "92%")}
+  {fig("w-detail.png", "شكل (8): تفاصيل الطلب للمحلل: البيانات، والقرار الآلي (القاعدة 4)، والشرح، وقرار المحلل اليدوي", "92%")}
+  {fig("w-audit.png", "شكل (9): سجل التدقيق: من غيّر ماذا ومتى", "92%")}
+  <h2>6.5 أدوات البناء</h2>
   <ul>
-    <li><b>Claude Code:</b> أداة برمجة (من أدوات الذكاء الاصطناعي التوليدي المقترحة في متطلبات دراسة الحالة) استُخدمت في كتابة كود المنصة
-    واختباراته فقط. المنصة نفسها لا تحتوي أي ذكاء اصطناعي: القرار والشرح من القواعد.</li>
-    <li><b>Python و Streamlit:</b> لغة المنصة وإطار الواجهة. <b>GitHub:</b> حفظ الكود. <b>Streamlit Community Cloud:</b> النشر المجاني.</li>
-    <li><b>pytest:</b> 40 اختبارًا آليًا تتحقق من كل قاعدة، ومن حدود الشروط، ومن أن المبلغ المعروض يقع فعلًا ضمن حد الاستقطاع،
-    ومن تطابق الشجرة مع الجدول في الحالات الـ 16.</li>
+    <li><b>Claude Code:</b> أداة برمجة من أدوات الذكاء الاصطناعي التوليدي المقترحة في متطلبات دراسة الحالة، استُخدمت في كتابة
+    كود المنصة واختباراته فقط. المنصة نفسها لا تحتوي أي ذكاء اصطناعي: القرار والشرح من القواعد.</li>
+    <li><b>Next.js و TypeScript و Tailwind CSS:</b> إطار المنصة ولغتها وتنسيقها. <b>Prisma:</b> قاعدة البيانات (الطلبات،
+    والقرارات، وإصدارات القواعد، وسجل التدقيق). <b>Zod:</b> التحقق من المدخلات في المتصفح والخادم.</li>
+    <li><b>Vitest:</b> اختبارات آلية لكل قاعدة وللحدود الدقيقة (مثل 33.33% بالضبط)، وللمتقاعدين، والقسمة على صفر، والقيم
+    السالبة، ولتطابق الشجرة مع الجدول في الحالات الـ 32. <b>GitHub و Vercel:</b> حفظ الكود ونشر المنصة.</li>
   </ul>
 </section>"""
 
 
-def critical(f: dict) -> str:
-    turki = f["decisions"]["APP-011"]
-    return f"""
+def critical() -> str:
+    return """
 <section class="chapter">
   <h1>7. التفكير الناقد</h1>
   <h2>7.1 مدى دقة النظام</h2>
-  <p>النظام <b>دقيق في تنفيذ القواعد</b>: نفس المدخلات تعطي نفس القرار دائمًا، وتتحقق 40 اختبارًا آليًا من كل قاعدة ومن الحدود
-  (مثل أن نسبة 33.33% بالضبط مقبولة وما فوقها لا، وأن 150,000 ريال ضمن الصلاحية و150,001 تحتاج لجنة)، ومن أن كل حالة من
-  الـ 16 تقع تحت قاعدة واحدة، وأن الشجرة تصل لنفس قاعدة الجدول، وأن المبلغ الأقل المعروض يجتاز شرط الاستقطاع فعلًا.</p>
-  <p>لكن دقة <b>القرار نفسه</b> تعتمد على صحة البيانات والحدود. مثال: «{e(turki.applicant.name)}» يحقق شروط عرض مبلغ أقل،
-  لكن المبلغ الممكن {explain.money(turki.measures.max_amount)} ريال فقط، وهو دون الحد الأدنى للتمويل (5,000 ريال)، فالقاعدة
-  تقول «اعرض مبلغًا أقل» بينما الواقع أن الطلب لا يمكن تمويله. عالجت المنصة ذلك بتنبيه واضح، لكنه يكشف أن الجدول يحتاج
-  شرطًا خامسًا في نسخة لاحقة.</p>
+  <p>النظام <b>دقيق في تطبيق قواعده</b>: نفس المدخلات تعطي نفس القرار دائمًا، والاختبارات الآلية تتحقق من كل قاعدة ومن الحدود
+  الدقيقة (نسبة 33.33% بالضبط ضمن الحد وما فوقها لا؛ الراتب 3,000 بالضبط مقبول؛ 12 شهرًا بالضبط لا تحتاج مراجعة)، ومن أن
+  كل حالة ممكنة تقع تحت قاعدة واحدة وأن الشجرة تصل لنفس قاعدة الجدول. وتُقارن النسب بأربع خانات عشرية لتجنب أخطاء الكسور
+  العشرية في الحاسب، ويعيد الخادم الحساب عند الإرسال فلا يُعتمد على نتيجة المتصفح.</p>
+  <p>لكن دقة <b>القرار نفسه</b> محدودة بصحة البيانات والحدود: النظام يأخذ الراتب والالتزامات كما يكتبها العميل، ويحسب القسط
+  بهامش ربح ثابت مبسط، بينما تحسب الجهات معدل النسبة السنوي (APR) وقد يختلف القسط الفعلي قليلًا.</p>
   <h2>7.2 نقاط القوة</h2>
   <ul>
     <li>التزام آلي بحدود البنك المركزي السعودي لنسبة الاستقطاع ومدة التمويل.</li>
-    <li>شفافية كاملة: كل قرار يُشرح بالأرقام والقاعدة، ويستطيع العميل معرفة ما يغيّر القرار.</li>
-    <li>توحيد القرار وسرعته: لا يختلف باختلاف الموظف، ويظهر فورًا.</li>
-    <li>رقابة بشرية: المبالغ الكبيرة والحالات الحدية (خدمة قصيرة) تذهب للجنة الائتمان ولا يحسمها النظام وحده.</li>
-    <li>لا يستخدم أي صفة شخصية (الجنس، الجنسية، العمر، المنطقة)، بل معايير مالية فقط.</li>
-    <li>سهولة التعديل وبلا تكلفة تشغيل ولا أنظمة خارجية.</li>
+    <li>شفافية: كل قرار يُشرح بالأرقام والقاعدة ومسار الشجرة، ويعرف العميل بالضبط ما يغيّر القرار.</li>
+    <li>العميل يعرف أهليته قبل التقديم وبلا تسجيل، ويُعرض على المرفوض بسبب القسط أقصى مبلغ ممكن بدل الرفض المجرد.</li>
+    <li>مراجعة بشرية للحالات الحدية بدل القبول أو الرفض الآلي، مع قرار يدوي موثق ومنفصل عن الآلي.</li>
+    <li>قابلية التدقيق: إصدارات للقواعد، ونسخة منها مع كل طلب، وسجل يبين من غيّر ماذا ومتى.</li>
+    <li>لا يستخدم أي صفة شخصية (الجنس، الجنسية، العمر، المنطقة)، بل معايير مالية ووظيفية فقط.</li>
   </ul>
   <h2>7.3 نقاط الضعف</h2>
   <ul>
-    <li>نسبة الربح ثابتة (Flat) بتبسيط، بينما الجهات تحسب معدل النسبة السنوي (APR) وقد تختلف الأقساط قليلًا.</li>
-    <li>لا يتحقق من صحة المدخلات (تعريف الراتب، تقرير السجل الائتماني)؛ القرار صحيح بقدر صحة البيانات.</li>
-    <li>لا يغطي أصحاب الأعمال الحرة ومن لهم دخل إضافي، ولا يأخذ في الحساب إجمالي الالتزامات بما فيها التمويل العقاري.</li>
-    <li>الشروط ثنائية بحدود حادة: درجة 599 تُرفض و600 تُقبل، رغم أن الفرق بينهما لا يذكر في المخاطرة.</li>
+    <li>لا يتحقق من السجل الائتماني (مثل وجود تعثر قائم)، وهو عامل مهم في الواقع أُخرج من النموذج لتبسيطه.</li>
+    <li>لا يتحقق من صحة المدخلات؛ القرار صحيح بقدر صحة ما يكتبه العميل، ولا يربط بمصادر رسمية للراتب.</li>
+    <li>الحدود حادة: راتب 2,999 ريال يُرفض و3,000 يُقبل، وهامش المراجعة (3 نقاط) اختيار تقديري لا مبني على بيانات.</li>
+    <li>لا يغطي أصحاب الأعمال الحرة ومن لهم دخل إضافي، ولا يضم التمويل العقاري الذي ترفع له التعليمات حد الاستقطاع.</li>
   </ul>
   <h2>7.4 احتمالية وجود أخطاء أو تحيز في القرار</h2>
   <ul>
-    <li><b>تحيز ضد حديثي التوظيف:</b> شرط 12 شهرًا يضر الخريجين ومن انتقلوا لوظيفة أفضل، حتى لو كانت رواتبهم عالية وجهة عملهم مستقرة.</li>
-    <li><b>تحيز السجل الائتماني:</b> من ليس له تاريخ ائتماني قد تكون درجته منخفضة دون أن يكون متعثرًا، فيُرفض بسبب قلة البيانات لا سوء السداد.</li>
-    <li><b>حدود اختيرت بالتقدير:</b> الدرجة 600 والصلاحية 150,000 ريال ليست مبنية على بيانات تعثر فعلية، وقد تكون متشددة أو متساهلة.</li>
-    <li><b>خطأ القواعد المكتوبة:</b> أي حالة لم تُكتب لها قاعدة (مبلغ معروض دون الحد الأدنى، عميل على وشك التقاعد) لن يتعامل معها النظام بشكل صحيح.</li>
+    <li><b>تحيز ضد حديثي التوظيف وموظفي القطاع الخاص:</b> الحد الأدنى لمدة العمل في الخاص (6 أشهر) ضعف الحكومي (3 أشهر)،
+    ومن عمل أقل من سنة يُحوَّل للمراجعة دائمًا، وقد يكون قادرًا على السداد. خُفف الأثر بأن الحالة «مراجعة» لا «رفض».</li>
+    <li><b>المتقاعدون:</b> حدهم 25%، وهذا من التعليمات وليس تحيزًا من النموذج، لكنه يقلل المبالغ المتاحة لهم.</li>
+    <li><b>تحيز المحلل:</b> القرار اليدوي قد يتأثر بتقدير شخصي؛ عولج بإلزام الملاحظة عند الرفض أو طلب المستندات وتسجيل كل قرار.</li>
+    <li><b>أخطاء الإدخال وتعديل القواعد:</b> رقم خاطئ يغيّر القرار، وتعديل خاطئ للحدود يؤثر في كل الطلبات الجديدة؛ عولج بالتحقق
+    من القيم وحدود منطقية للإعدادات، وإصدارات القواعد، وسجل التدقيق.</li>
   </ul>
-  <h2>7.5 كيف يمكن تحسين النظام</h2>
+  <h2>7.5 مقترحات التحسين</h2>
   <ul>
-    <li>إضافة شرط خامس: «هل المبلغ الممكن ≥ الحد الأدنى للتمويل؟» لتصحيح الحالة التي كشفتها الاختبارات.</li>
-    <li>حساب القسط بمعدل النسبة السنوي (APR) وإضافة حد إجمالي الالتزامات (45% و55%) الوارد في تعليمات البنك المركزي.</li>
-    <li>مسار خاص لحديثي التوظيف في جهات حكومية أو شركات كبرى، ولمن ليس لهم سجل ائتماني (منطقة رمادية تُرفع للجنة بدل الرفض).</li>
-    <li>ربط المنصة بتقرير السجل الائتماني ونظام الرواتب آليًا بدل الإدخال اليدوي.</li>
-    <li>حفظ سجل لكل قرار (المدخلات والقاعدة والنتيجة) ومراجعة الحدود كل ربع سنة بناءً على نسب التعثر الفعلية.</li>
+    <li>إضافة شرط السجل الائتماني (تقرير الجهة الائتمانية) شرطًا إقصائيًا قبل C1.</li>
+    <li>ربط المنصة بمصادر التحقق من الراتب ومدة العمل بدل إدخال العميل، ورفع المستندات من داخل المنصة.</li>
+    <li>حساب القسط بمعدل النسبة السنوي (APR) كما تفعل الجهات، وإضافة التمويل العقاري والدخل الإضافي.</li>
+    <li>مراجعة الحدود (هامش المراجعة، مدة العمل) بعد التشغيل التجريبي بناءً على نسب التعثر الفعلية، وقياس الفرق بين القرار
+    الآلي وقرار المحلل لمعرفة القواعد التي تحتاج تعديلًا.</li>
+    <li>إشعار المتقدم بالبريد أو الرسائل عند صدور قرار المحلل.</li>
   </ul>
 </section>"""
 
 
 def references() -> str:
     refs = [
-        "Dennis, A., Wixom, B. H., &amp; Roth, R. M. (2019). <i>Systems analysis and design</i> (7th ed.). Wiley.",
-        "Valacich, J. S., &amp; George, J. F. (2020). <i>Modern systems analysis and design</i> (9th ed.). Pearson.",
-        "Thomas, L. C., Crook, J., &amp; Edelman, D. (2017). <i>Credit scoring and its applications</i> (2nd ed.). SIAM.",
         "Barredo Arrieta, A., Díaz-Rodríguez, N., Del Ser, J., Bennetot, A., Tabik, S., Barbado, A., ... Herrera, F. (2020). "
         "Explainable Artificial Intelligence (XAI): Concepts, taxonomies, opportunities and challenges toward responsible AI. "
         "<i>Information Fusion, 58</i>, 82–115. https://doi.org/10.1016/j.inffus.2019.12.012",
-        "Streamlit. (2026). <i>Streamlit documentation</i>. https://docs.streamlit.io",
+        "Dennis, A., Wixom, B. H., &amp; Roth, R. M. (2019). <i>Systems analysis and design</i> (7th ed.). Wiley.",
+        "Thomas, L. C., Crook, J., &amp; Edelman, D. (2017). <i>Credit scoring and its applications</i> (2nd ed.). SIAM.",
+        "Valacich, J. S., &amp; George, J. F. (2020). <i>Modern systems analysis and design</i> (9th ed.). Pearson.",
+        "Wachter, S., Mittelstadt, B., &amp; Russell, C. (2018). Counterfactual explanations without opening the black box: "
+        "Automated decisions and the GDPR. <i>Harvard Journal of Law &amp; Technology, 31</i>(2), 841–887.",
+        "Vercel. (2026). <i>Next.js documentation</i>. https://nextjs.org/docs",
         "Anthropic. (2026). <i>Claude Code</i> [Software development tool]. https://www.anthropic.com/claude-code",
     ]
     ar = [
-        "البنك المركزي السعودي. (د.ت.). <i>مبادئ التمويل المسؤول للأفراد</i>. https://rulebook.sama.gov.sa",
+        "البنك المركزي السعودي. (د.ت.). <i>مبادئ الإقراض المسؤول لعملاء الأفراد</i> (المواد 15–18). "
+        "https://www.rulebook.sama.gov.sa/node/1971",
         "جامعة القصيم، كلية الأعمال والاقتصاد. (1448هـ). <i>تحليل وتصميم الأعمال 1 (نما 364): الفصل السابع، "
         "النمذجة المنطقية</i> [شرائح المقرر].",
     ]
@@ -450,8 +519,9 @@ def links() -> str:
   <h1 style="margin-top:1.4rem">9. المرفقات والروابط الرقمية</h1>
   <table>
     <tr><th style="width:30%">المرفق</th><th>الرابط</th></tr>
-    <tr><td>رابط المنصة الإلكترونية</td><td><a class="link-btn" href="{PLATFORM_URL}">فتح منصة ميزان</a><br>
-      <a href="{PLATFORM_URL}">{PLATFORM_URL}</a></td></tr>
+    <tr><td>رابط المنصة الإلكترونية</td><td>{link_btn()}</td></tr>
+    <tr><td>الحسابات التجريبية</td><td>محلل: <span class="ltr">officer@wafi.demo</span> · متقدم: <span class="ltr">applicant@wafi.demo</span>
+      · كلمة المرور: <span class="ltr">Wafi@1234</span></td></tr>
     <tr><td>الكود المصدري للمنصة (GitHub)</td><td><a href="{REPO_URL}">{REPO_URL}</a></td></tr>
   </table>
 </section>"""
@@ -460,13 +530,12 @@ def links() -> str:
 def page(body: str) -> str:
     css = (HERE / "fonts.css").read_text(encoding="utf-8") + (HERE / "report.css").read_text(encoding="utf-8")
     return (f'<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">'
-            f"<title>دراسة حالة MIS364 - ميزان</title><style>{css}</style></head><body>{body}</body></html>")
+            f"<title>دراسة حالة MIS364 - وافي</title><style>{css}</style></head><body>{body}</body></html>")
 
 
 def report_body() -> str:
-    f = facts()
-    return "".join([cover(), contents(), problem(f), evidence(f), outcomes(), alternatives(), logical_model(f),
-                    digital(), critical(f), references(), links()])
+    return "".join([cover(), contents(), problem(), evidence(), outcomes(), alternatives(), logical_model(),
+                    digital(), critical(), references(), links()])
 
 
 def tree_png(svg: str) -> None:

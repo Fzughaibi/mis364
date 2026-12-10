@@ -122,7 +122,7 @@ def table_widths(t: docx.table.Table) -> None:
 
 
 COVER_LINES = {"مقرر تحليل وتصميم الأعمال 1": (15, NAVY, False), "دراسة حالة": (12, None, False),
-               "«ميزان»: نظام دعم قرار الموافقة على التمويل الشخصي": (20, NAVY, True)}
+               "«وافي»: نظام دعم قرار قبول طلبات التمويل الشخصي": (20, NAVY, True)}
 
 
 def style_cover(d: docx.document.Document) -> None:
