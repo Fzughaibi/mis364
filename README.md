@@ -90,7 +90,16 @@ flowchart TD
   O --> L[سجل التدقيق]
 ```
 
-## النشر (Vercel + Neon)
+## النشر (Railway)
+
+المنصة منشورة على https://wafi-production-8adb0e3b.up.railway.app (مشروع Railway باسم `wafi-mis364`: خدمة `wafi` من هذا المستودع، فرع `main`، وخدمة PostgreSQL). كل دفع إلى `main` يعيد النشر تلقائيًا.
+
+- المتغيرات: `DATABASE_URL = ${{Postgres.DATABASE_URL}}` و`SESSION_SECRET` (نص عشوائي ٣٢ حرفًا أو أكثر).
+- أمر البناء: `node scripts/prisma-provider.mjs && npx prisma generate && npx next build` (السكربت يبدّل مزوّد Prisma إلى PostgreSQL حسب `DATABASE_URL`).
+- أمر ما قبل النشر: `npx prisma db push --skip-generate && npx tsx prisma/seed.ts --if-empty` (يعمل داخل شبكة Railway الخاصة، ويملأ البيانات التجريبية أول مرة فقط).
+- أمر التشغيل: `npm start`.
+
+### بديل: Vercel + Neon
 
 SQLite لا تبقى على Vercel، فالنسخة المنشورة تستخدم PostgreSQL من Neon، والسكربت `scripts/prisma-provider.mjs` يبدّل مزوّد Prisma تلقائيًا حسب `DATABASE_URL`.
 

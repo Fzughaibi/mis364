@@ -48,7 +48,7 @@ def pct(r: float | None) -> str:
 def link() -> str:
     if PLATFORM_URL:
         return f'<a href="{PLATFORM_URL}">{PLATFORM_URL}</a>'
-    return '<mark>[يُضاف رابط المنصة بعد النشر على Vercel]</mark>'
+    return '<mark>[يُضاف رابط المنصة بعد النشر]</mark>'
 
 
 def link_btn() -> str:
@@ -430,7 +430,7 @@ def digital() -> str:
     <li><b>Next.js و TypeScript و Tailwind CSS:</b> إطار المنصة ولغتها وتنسيقها. <b>Prisma:</b> قاعدة البيانات (الطلبات،
     والقرارات، وإصدارات القواعد، وسجل التدقيق). <b>Zod:</b> التحقق من المدخلات في المتصفح والخادم.</li>
     <li><b>Vitest:</b> اختبارات آلية لكل قاعدة وللحدود الدقيقة (مثل 33.33% بالضبط)، وللمتقاعدين، والقسمة على صفر، والقيم
-    السالبة، ولتطابق الشجرة مع الجدول في الحالات الـ 32. <b>GitHub و Vercel:</b> حفظ الكود ونشر المنصة.</li>
+    السالبة، ولتطابق الشجرة مع الجدول في الحالات الـ 32. <b>GitHub و Railway:</b> حفظ الكود ونشر المنصة مع قاعدة بيانات PostgreSQL.</li>
   </ul>
 </section>"""
 
